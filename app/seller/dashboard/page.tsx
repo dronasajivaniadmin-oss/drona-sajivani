@@ -8,32 +8,19 @@ import { createClient } from "../../../lib/supabase";
 export default function SellerDashboard() {
   const router = useRouter();
 
-  const [language, setLanguage] =
-    useState<"HI" | "EN">("HI");
-
+  const [hi, setHi] = useState(true);
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(true);
-  const [authorized, setAuthorized] = useState(false);
   const [message, setMessage] = useState("");
-  const [loggingOut, setLoggingOut] = useState(false);
 
-  const hindi = language === "HI";
-
-  function t(en: string, hi: string) {
-    return hindi ? hi : en;
-  }
+  const t = (en: string, hindi: string) => hi ? hindi : en;
 
   useEffect(() => {
-    let active = true;
-
     async function checkLogin() {
       try {
         const supabase = createClient();
 
-        const { data, error } =
-          await supabase.auth.getUser();
-
-        if (!active) return;
+        const { data, error } = await supabase.auth.getUser();
 
         if (error || !data.user) {
           router.replace("/seller/login");
@@ -41,311 +28,258 @@ export default function SellerDashboard() {
         }
 
         setEmail(data.user.email || "");
-        setAuthorized(true);
         setLoading(false);
 
       } catch {
-        if (active) {
-          router.replace("/seller/login");
-        }
+        router.replace("/seller/login");
       }
     }
 
     checkLogin();
-
-    return () => {
-      active = false;
-    };
   }, [router]);
 
   async function logout() {
-    if (loggingOut) return;
-
-    setLoggingOut(true);
-    setMessage("");
-
     try {
       const supabase = createClient();
 
-      const { error } =
-        await supabase.auth.signOut();
+      const { error } = await supabase.auth.signOut();
 
       if (error) throw error;
 
-      setAuthorized(false);
       router.replace("/seller/login");
-      router.refresh();
 
     } catch {
       setMessage(
-        t(
-          "Logout failed. Please try again.",
-          "लॉगआउट असफल रहा। दोबारा प्रयास करें।"
-        )
+        t("Logout failed. Try again.", "लॉगआउट नहीं हुआ। फिर प्रयास करें।")
       );
-    } finally {
-      setLoggingOut(false);
     }
   }
 
-  if (loading || !authorized) {
-    return (
-      <main
-        style={{
-          padding: "40px",
-          textAlign: "center",
-          color: "#166534",
-        }}
-      >
-        <h2>DRONA SAJIVANI</h2>
-
-        <p>
-          {t(
-            "Checking login session...",
-            "लॉगिन सेशन की जाँच हो रही है..."
-          )}
-        </p>
-      </main>
-    );
-  }
-
-  const sections: {
-    icon: string;
-    title: string;
-    href?: string;
-  }[] = [
+  const sections = [
     {
       icon: "👤",
       title: t("Seller Profile", "सेलर प्रोफाइल"),
+      description: t(
+        "Manage your personal information",
+        "अपनी व्यक्तिगत जानकारी देखें"
+      ),
+      href: "",
     },
     {
       icon: "🏢",
-      title: t(
-        "Business Status",
-        "व्यवसाय की स्थिति"
+      title: t("Business Status", "बिजनेस स्थिति"),
+      description: t(
+        "View business registration status",
+        "बिजनेस रजिस्ट्रेशन की स्थिति देखें"
       ),
+      href: "",
     },
     {
       icon: "🛡️",
-      title: t(
-        "Admin Approval",
-        "एडमिन की मंजूरी"
+      title: t("Admin Approval", "एडमिन की मंजूरी"),
+      description: t(
+        "Check seller approval status",
+        "सेलर की मंजूरी की स्थिति देखें"
       ),
+      href: "",
     },
     {
       icon: "➕",
-      title: t(
-        "Add Product",
-        "नया प्रोडक्ट जोड़ें"
+      title: t("Add Product", "नया उत्पाद जोड़ें"),
+      description: t(
+        "Upload products, photos and prices",
+        "उत्पाद, फोटो और कीमत जोड़ें"
       ),
       href: "/seller/products/add",
     },
     {
       icon: "📦",
-      title: t("My Products", "मेरे प्रोडक्ट"),
+      title: t("My Products", "मेरे उत्पाद"),
+      description: t(
+        "View products, stock and approval status",
+        "उत्पाद, स्टॉक और मंजूरी की स्थिति देखें"
+      ),
+      href: "/seller/products",
     },
     {
       icon: "🛒",
       title: t("Orders", "ऑर्डर"),
+      description: t(
+        "Manage retail and wholesale orders",
+        "खुदरा और थोक ऑर्डर देखें"
+      ),
+      href: "",
     },
     {
       icon: "📊",
       title: t("Sales Report", "बिक्री रिपोर्ट"),
+      description: t(
+        "View business sales reports",
+        "बिजनेस की बिक्री रिपोर्ट देखें"
+      ),
+      href: "",
     },
     {
-      icon: "💳",
+      icon: "💰",
       title: t("Payments", "भुगतान"),
+      description: t(
+        "Manage payments and settlements",
+        "भुगतान और सेटलमेंट देखें"
+      ),
+      href: "",
     },
   ];
 
+  const buttonStyle = {
+    background: "#15803d",
+    color: "white",
+    border: "none",
+    borderRadius: 8,
+    padding: "12px 18px",
+    cursor: "pointer",
+    textDecoration: "none",
+    display: "inline-block",
+    fontWeight: "bold" as const,
+  };
+
+  if (loading) {
+    return (
+      <main style={{
+        padding: 40,
+        textAlign: "center",
+        color: "#14532d",
+      }}>
+        <h2>DRONA SAJIVANI</h2>
+        <p>Loading Seller Dashboard...</p>
+      </main>
+    );
+  }
+
   return (
-    <main
-      style={{
-        minHeight: "100vh",
-        backgroundColor: "#f0fdf4",
-        fontFamily: "Arial, sans-serif",
-        padding: "20px",
-      }}
-    >
-      <header
-        style={{
-          backgroundColor: "#166534",
+    <main style={{
+      minHeight: "100vh",
+      background: "#f0fdf4",
+      padding: 20,
+      color: "#14532d",
+    }}>
+
+      <div style={{
+        maxWidth: 1200,
+        margin: "auto",
+      }}>
+
+        <header style={{
+          background: "#14532d",
           color: "white",
-          padding: "20px",
-          borderRadius: "14px",
-        }}
-      >
-        <h1 style={{ margin: "0" }}>
-          DRONA SAJIVANI
-        </h1>
+          padding: 25,
+          borderRadius: 15,
+        }}>
 
-        <p>
-          Global Retail & Wholesale Marketplace
-        </p>
+          <h1>DRONA SAJIVANI</h1>
 
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: "12px",
-          }}
-        >
-          <Link
-            href="/"
-            style={{
-              color: "white",
-              padding: "10px",
-            }}
-          >
-            {t("Home", "होम पेज")}
-          </Link>
+          <p>Global Retail & Wholesale Marketplace</p>
+
+          <h2>
+            {t("Seller Dashboard", "सेलर डैशबोर्ड")}
+          </h2>
+
+          <p>{email}</p>
 
           <button
-            onClick={() =>
-              setLanguage(hindi ? "EN" : "HI")
-            }
-            style={{
-              padding: "10px 16px",
-              border: "none",
-              borderRadius: "8px",
-              cursor: "pointer",
-            }}
+            style={buttonStyle}
+            onClick={() => setHi(!hi)}
           >
-            {hindi ? "English" : "हिंदी"}
+            {hi ? "English" : "हिंदी"}
           </button>
+
+          {" "}
 
           <button
             onClick={logout}
-            disabled={loggingOut}
             style={{
-              backgroundColor: "#dc2626",
-              color: "white",
-              padding: "10px 16px",
-              border: "none",
-              borderRadius: "8px",
-              cursor: "pointer",
+              ...buttonStyle,
+              background: "#b91c1c",
             }}
           >
-            {loggingOut
-              ? t("Please wait...", "प्रतीक्षा करें...")
-              : t("Logout", "लॉगआउट")}
+            {t("Logout", "लॉगआउट")}
           </button>
-        </div>
-      </header>
 
-      <section
-        style={{
-          backgroundColor: "white",
-          padding: "20px",
-          borderRadius: "14px",
-          marginTop: "20px",
-          border: "1px solid #bbf7d0",
-        }}
-      >
-        <h2 style={{ color: "#166534" }}>
-          {t("Seller Dashboard", "सेलर डैशबोर्ड")}
-        </h2>
-
-        <p>
-          {t("Welcome to", "आपका स्वागत है")}{" "}
-          DRONA SAJIVANI
-        </p>
-
-        <p style={{ overflowWrap: "anywhere" }}>
-          <strong>Email:</strong> {email}
-        </p>
-
-        <p style={{ color: "#166534" }}>
-          ✅ {t("Login verified", "लॉगिन सत्यापित")}
-        </p>
-
-        <p style={{ color: "#92400e" }}>
-          {t(
-            "Seller approval status is not yet available.",
-            "सेलर अप्रूवल की स्थिति अभी उपलब्ध नहीं है।"
-          )}
-        </p>
+        </header>
 
         {message && (
-          <p role="alert" style={{ color: "#991b1b" }}>
-            {message}
-          </p>
+          <p style={{ color: "red" }}>{message}</p>
         )}
-      </section>
 
-      <section
-        style={{
+        <h2>
+          {t("Welcome Seller", "सेलर का स्वागत है")}
+        </h2>
+
+        <div style={{
           display: "grid",
           gridTemplateColumns:
-            "repeat(auto-fit, minmax(140px, 1fr))",
-          gap: "15px",
-          marginTop: "20px",
-        }}
-      >
-        {sections.map((section, index) => (
-          <div
-            key={index}
-            style={{
-              backgroundColor: "white",
-              padding: "20px 12px",
-              textAlign: "center",
-              borderRadius: "14px",
-              border: "1px solid #bbf7d0",
-              boxShadow:
-                "0 3px 8px rgba(0,0,0,0.06)",
-            }}
-          >
-            <div style={{ fontSize: "35px" }}>
-              {section.icon}
+            "repeat(auto-fit, minmax(240px, 1fr))",
+          gap: 18,
+        }}>
+
+          {sections.map((section, index) => (
+            <div
+              key={index}
+              style={{
+                background: "white",
+                padding: 22,
+                borderRadius: 15,
+                border: "1px solid #bbf7d0",
+                boxShadow: "0 3px 10px #00000010",
+              }}
+            >
+
+              <div style={{ fontSize: 35 }}>
+                {section.icon}
+              </div>
+
+              <h3>{section.title}</h3>
+
+              <p>{section.description}</p>
+
+              {section.href ? (
+                <Link
+                  href={section.href}
+                  style={buttonStyle}
+                >
+                  {t("Open", "खोलें")}
+                </Link>
+              ) : (
+                <span style={{
+                  display: "inline-block",
+                  background: "#fef3c7",
+                  color: "#92400e",
+                  padding: "10px 15px",
+                  borderRadius: 8,
+                }}>
+                  {t("Coming Soon", "जल्द उपलब्ध होगा")}
+                </span>
+              )}
+
             </div>
+          ))}
 
-            <h3 style={{ color: "#166534" }}>
-              {section.title}
-            </h3>
+        </div>
 
-            {section.href ? (
-              <Link
-                href={section.href}
-                style={{
-                  display: "block",
-                  backgroundColor: "#15803d",
-                  color: "white",
-                  padding: "12px",
-                  borderRadius: "8px",
-                  textDecoration: "none",
-                  fontWeight: "bold",
-                  marginTop: "10px",
-                }}
-              >
-                {t("Open", "खोलें")} →
-              </Link>
-            ) : (
-              <p style={{ color: "#64748b" }}>
-                {t(
-                  "Coming Soon",
-                  "जल्द उपलब्ध होगा"
-                )}
-              </p>
-            )}
-          </div>
-        ))}
-      </section>
+        <br />
 
-      <footer
-        style={{
+        <Link href="/" style={buttonStyle}>
+          {t("Back to Marketplace", "मार्केटप्लेस पर वापस जाएं")}
+        </Link>
+
+        <footer style={{
           textAlign: "center",
-          marginTop: "30px",
-          color: "#166534",
-        }}
-      >
-        <strong>DRONA SAJIVANI</strong>
+          marginTop: 30,
+          padding: 15,
+        }}>
+          © DRONA SAJIVANI
+        </footer>
 
-        <p>
-          Your Gateway to Global Trade
-        </p>
-
-        <p>दुनिया का सामान, एक ही बाजार</p>
-      </footer>
+      </div>
     </main>
   );
 }
