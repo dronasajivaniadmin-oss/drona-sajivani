@@ -109,7 +109,11 @@ export default function SellerDashboard() {
     );
   }
 
-  const sections = [
+  const sections: {
+    icon: string;
+    title: string;
+    href?: string;
+  }[] = [
     {
       icon: "👤",
       title: t("Seller Profile", "सेलर प्रोफाइल"),
@@ -130,7 +134,11 @@ export default function SellerDashboard() {
     },
     {
       icon: "➕",
-      title: t("Add Product", "नया प्रोडक्ट जोड़ें"),
+      title: t(
+        "Add Product",
+        "नया प्रोडक्ट जोड़ें"
+      ),
+      href: "/seller/products/add",
     },
     {
       icon: "📦",
@@ -295,9 +303,30 @@ export default function SellerDashboard() {
               {section.title}
             </h3>
 
-            <p style={{ color: "#64748b" }}>
-              {t("Coming Soon", "जल्द उपलब्ध होगा")}
-            </p>
+            {section.href ? (
+              <Link
+                href={section.href}
+                style={{
+                  display: "block",
+                  backgroundColor: "#15803d",
+                  color: "white",
+                  padding: "12px",
+                  borderRadius: "8px",
+                  textDecoration: "none",
+                  fontWeight: "bold",
+                  marginTop: "10px",
+                }}
+              >
+                {t("Open", "खोलें")} →
+              </Link>
+            ) : (
+              <p style={{ color: "#64748b" }}>
+                {t(
+                  "Coming Soon",
+                  "जल्द उपलब्ध होगा"
+                )}
+              </p>
+            )}
           </div>
         ))}
       </section>
@@ -319,4 +348,4 @@ export default function SellerDashboard() {
       </footer>
     </main>
   );
-          }
+}
