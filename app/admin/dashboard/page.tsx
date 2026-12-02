@@ -8,7 +8,6 @@ type Product = {
   id: string;
   product_name: string;
   brand: string;
-  seller_id: string;
   retail_price: number;
   wholesale_price: number;
   stock: number;
@@ -19,11 +18,11 @@ type Product = {
 
 export default function AdminDashboard() {
   const router = useRouter();
-  const [hi, setHi] = useState(true);
+  const [products, setProducts] = useState<Product[]>([]);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [message, setMessage] = useState("");
+  const [hi, setHi] = useState(true);
+  const [msg, setMsg] = useState("");
 
   const t = (en: string, hindi: string) => hi ? hindi : en;
 
@@ -31,30 +30,22 @@ export default function AdminDashboard() {
     async function load() {
       try {
         const db = createClient();
-        const { data: auth } = await db.auth.getUser();
-        const { data: admin, error: checkError } =
-          await db.rpc("is_admin");
+        const { data: admin, error: check } = await db.rpc("is_admin");
 
-        if (!auth.user || checkError || admin !== true) {
+        if (check || admin !== true) {
           router.replace("/admin/login");
           return;
         }
 
-        const { data, error } = await db
-          .from("products")
-          .select("*")
-          .order("created_at", { ascending: false });
-
+        const { data, error } = await db.from("products").select("*");
         if (error) throw error;
 
         const items = await Promise.all(
-          ((data || []) as Product[]).map(async (p) => {
+          ((data || []) as Product[]).map(async p => {
             if (!p.image_url) return p;
-
             const { data: img } = await db.storage
               .from("product-images")
               .createSignedUrl(p.image_url, 3600);
-
             return { ...p, photo: img?.signedUrl };
           })
         );
@@ -62,61 +53,69 @@ export default function AdminDashboard() {
         setProducts(items);
         setReady(true);
       } catch {
-        setMessage("Unable to load dashboard.");
+        setMsg("Unable to load products.");
       }
     }
-
     load();
   }, [router]);
 
   async function update(id: string, status: string) {
     if (busy || !ready) return;
-    if (!window.confirm(t("Confirm status change?", "स्थिति बदलने की पुष्टि करें?"))) return;
-
+    if (!window.confirm("Confirm status change?")) return;
     setBusy(true);
-    setMessage("");
-
     try {
       const db = createClient();
-      const { data, error } = await db
-        .from("products")
-        .update({ status })
-        .eq("id", id)
-        .select("id,status")
-        .single();
-
+      const { data, error } = await db.from("products")
+        .update({ status }).eq("id", id).select("id,status").single();
       if (error || !data) throw error;
-
-      setProducts((old) =>
-        old.map((p) => p.id === id ? { ...p, status: data.status } : p)
-      );
-
-      setMessage(t("Status updated.", "स्थिति बदल दी गई है।"));
+      setProducts(old => old.map(p => p.id === id ? {...p,status:data.status} : p));
+      setMsg("Status updated.");
     } catch {
-      setMessage(t("Update failed.", "स्थिति नहीं बदली गई।"));
+      setMsg("Update failed.");
     } finally {
       setBusy(false);
     }
   }
 
   async function logout() {
-    const db = createClient();
-    const { error } = await db.auth.signOut();
+    const { error } = await createClient().auth.signOut();
     if (error) {
-      setMessage("Logout failed.");
+      setMsg("Logout failed.");
       return;
     }
     router.replace("/admin/login");
   }
 
-  const btn = {
-    background: "#15803d",
-    color: "white",
-    padding: 12,
-    border: 0,
-    borderRadius: 8,
-    margin: 4,
-  };
+  const btn = {background:"#15803d",color:"white",padding:12,border:0,borderRadius:8,margin:4};
 
-  if (!ready) {
-    return <main style={{padding:30}}>{message || "Checking
+  if (!ready) return <main>{msg || "Checking admin access..."}</main>;
+
+  return (
+    <main style={{background:"#f0fdf4",minHeight:"100vh",padding:20,color:"#14532d"}}>
+      <h1>DRONA SAJIVANI</h1>
+      <h2>{t("Admin Dashboard","एडमिन डैशबोर्ड")}</h2>
+      <button style={btn} onClick={() => setHi(!hi)}>{hi ? "English" : "हिंदी"}</button>
+      <button style={btn} onClick={logout}>{t("Logout","लॉगआउट")}</button>
+      <p>Total Products: {products.length}</p>
+      <p>Pending: {products.filter(p => p.status === "pending").length}</p>
+      <p>Approved: {products.filter(p => p.status === "approved").length}</p>
+      <p>Rejected: {products.filter(p => p.status === "rejected").length}</p>
+      <p role="status">{msg}</p>
+      {products.map(p => (
+        <div key={p.id} style={{background:"white",padding:18,marginBottom:15,borderRadius:12}}>
+          {p.photo && <img src={p.photo} alt={p.product_name} style={{width:"100%",maxWidth:300,height:180,objectFit:"contain"}} />}
+          <h3>{p.product_name}</h3>
+          <p>Brand: {p.brand}</p>
+          <p>Retail: ₹{p.retail_price}</p>
+          <p>Wholesale: ₹{p.wholesale_price}</p>
+          <p>Stock: {p.stock}</p>
+          <p>Status: {p.status}</p>
+          <button style={btn} disabled={busy} onClick={() => update(p.id,"approved")}>Approve</button>
+          <button style={{...btn,background:"#b91c1c"}} disabled={busy} onClick={() => update(p.id,"rejected")}>Reject</button>
+          <button style={{...btn,background:"#a16207"}} disabled={busy} onClick={() => update(p.id,"pending")}>Pending</button>
+        </div>
+      ))}
+      <p>© DRONA SAJIVANI</p>
+    </main>
+  );
+}
