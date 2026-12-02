@@ -7,21 +7,16 @@ import { createClient } from "../../../lib/supabase";
 
 export default function AdminLogin() {
   const router = useRouter();
-
   const [hi, setHi] = useState(true);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
 
-  const t = (en: string, hindi: string) =>
-    hi ? hindi : en;
+  const t = (en: string, hindi: string) => hi ? hindi : en;
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-
     if (loading) return;
-
+    const form = new FormData(e.currentTarget);
     setLoading(true);
     setMessage("");
 
@@ -30,113 +25,80 @@ export default function AdminLogin() {
 
       const { error: loginError } =
         await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
+          email: String(form.get("email")).trim(),
+          password: String(form.get("password")),
         });
 
       if (loginError) {
-        setMessage(
-          t(
-            "Invalid email or password.",
-            "ईमेल या पासवर्ड गलत है।"
-          )
-        );
+        setMessage(t("Invalid login", "ईमेल या पासवर्ड गलत है"));
         return;
       }
 
-      const { data, error } =
-        await supabase.rpc("is_admin");
+      const { data, error } = await supabase.rpc("is_admin");
 
       if (error || data !== true) {
         await supabase.auth.signOut();
-
-        setMessage(
-          t(
-            "Access denied. Admin account required.",
-            "प्रवेश की अनुमति नहीं है। एडमिन अकाउंट आवश्यक है।"
-          )
-        );
+        setMessage(t("Access denied", "प्रवेश की अनुमति नहीं है"));
         return;
       }
 
       router.replace("/admin/dashboard");
-
     } catch {
-      setMessage(
-        t(
-          "Login failed. Please try again.",
-          "लॉगिन नहीं हुआ। दोबारा प्रयास करें।"
-        )
-      );
+      setMessage(t("Login failed", "लॉगिन नहीं हुआ"));
     } finally {
       setLoading(false);
     }
   }
 
-  const inputStyle = {
+  const input = {
     width: "100%",
-    padding: "14px",
+    padding: 12,
+    marginBottom: 15,
     border: "1px solid #ccc",
     borderRadius: 8,
-    marginBottom: 18,
-    fontSize: 16,
     boxSizing: "border-box" as const,
   };
 
-  const buttonStyle = {
+  const button = {
     background: "#15803d",
     color: "white",
-    padding: "13px 20px",
-    border: "none",
+    padding: 12,
+    border: 0,
     borderRadius: 8,
-    fontSize: 16,
-    cursor: "pointer",
   };
 
   return (
-    <main style={{
-      minHeight: "100vh",
-      background: "#f0fdf4",
-      padding: 20,
-      color: "#14532d",
-    }}>
+    <main style={{background:"#f0fdf4",minHeight:"100vh",padding:20,color:"#14532d"}}>
+      <div style={{maxWidth:450,margin:"40px auto",background:"white",padding:25,borderRadius:15}}>
+        <h1>DRONA SAJIVANI</h1>
+        <p>Global Retail & Wholesale Marketplace</p>
 
-      <div style={{
-        maxWidth: 450,
-        margin: "40px auto",
-        background: "white",
-        padding: 25,
-        borderRadius: 15,
-        boxShadow: "0 4px 20px #00000015",
-      }}>
+        <button style={button} onClick={() => setHi(!hi)}>
+          {hi ? "English" : "हिंदी"}
+        </button>
 
-        <header style={{ textAlign: "center" }}>
+        <h2>{t("Admin Login","एडमिन लॉगिन")}</h2>
 
-          <div style={{
-            background: "#14532d",
-            color: "white",
-            width: 70,
-            height: 70,
-            borderRadius: 15,
-            display: "grid",
-            placeItems: "center",
-            margin: "auto",
-            fontSize: 30,
-            fontWeight: "bold",
-          }}>
-            DS
-          </div>
+        <form onSubmit={submit}>
+          <label>{t("Email","ईमेल")}</label>
+          <input name="email" type="email" required style={input} />
 
-          <h1>DRONA SAJIVANI</h1>
+          <label>{t("Password","पासवर्ड")}</label>
+          <input name="password" type="password" required style={input} />
 
-          <p>Global Retail & Wholesale Marketplace</p>
-
-          <button
-            type="button"
-            style={buttonStyle}
-            onClick={() => setHi(!hi)}
-          >
-            {hi ? "English" : "हिंदी"}
+          <button type="submit" disabled={loading} style={{...button,width:"100%"}}>
+            {loading ? t("Checking...","जाँच हो रही है...") : t("Login","लॉगिन")}
           </button>
+        </form>
 
-          <h2>
+        <p style={{color:"red"}} role="alert">{message}</p>
+
+        <Link href="/">
+          {t("Back to Marketplace","मार्केटप्लेस पर वापस जाएं")}
+        </Link>
+
+        <p>© DRONA SAJIVANI</p>
+      </div>
+    </main>
+  );
+}
