@@ -1,23 +1,26 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 
 type Language = "EN" | "HI";
 type Mode = "retail" | "wholesale";
 
 type Product = {
-  id: number;
-  name: string;
-  hindiName: string;
+  id: string | number;
+  product_name: string;
   category: string;
   brand: string;
-  own: boolean;
-  price: number;
-  mrp: number;
-  image: string;
   description: string;
-  hindiDescription: string;
+  image_url: string | null;
+  mrp: number | null;
+  retail_price: number | null;
+  wholesale_price: number | null;
+  moq: number | null;
+  stock: number | null;
+  gst_rate: number | null;
+  currency: string | null;
+  status: string;
 };
 
 const categories = [
@@ -29,375 +32,359 @@ const categories = [
   "Agriculture",
   "Industrial",
   "Machinery",
+  "Cleaning Products",
+  "Automotive",
 ];
 
-const demoProducts: Product[] = [
-  {
-    id: 1,
-    name: "Premium Cotton Shirt",
-    hindiName: "प्रीमियम कॉटन शर्ट",
-    category: "Fashion",
-    brand: "DRONA SAJIVANI",
-    own: true,
-    price: 799,
-    mrp: 1299,
-    image: "photo-1598032895397-b9472444bf93",
-    description: "Comfortable premium cotton clothing.",
-    hindiDescription: "आरामदायक प्रीमियम कॉटन कपड़े।",
-  },
-  {
-    id: 2,
-    name: "Smartphone",
-    hindiName: "स्मार्टफोन",
-    category: "Electronics",
-    brand: "Demo Tech",
-    own: false,
-    price: 12999,
-    mrp: 15999,
-    image: "photo-1511707171634-5f897ff02aa9",
-    description: "Modern smartphone for everyday use.",
-    hindiDescription: "रोजमर्रा के उपयोग के लिए स्मार्टफोन।",
-  },
-  {
-    id: 3,
-    name: "Organic Grocery Pack",
-    hindiName: "ऑर्गेनिक किराना पैक",
-    category: "Grocery",
-    brand: "DRONA SAJIVANI",
-    own: true,
-    price: 599,
-    mrp: 799,
-    image: "photo-1542838132-92c53300491e",
-    description: "A selection of grocery essentials.",
-    hindiDescription: "रोजमर्रा के किराने का सामान।",
-  },
-  {
-    id: 4,
-    name: "Kitchen Essentials",
-    hindiName: "रसोई का सामान",
-    category: "Home & Kitchen",
-    brand: "Demo Home",
-    own: false,
-    price: 1299,
-    mrp: 1899,
-    image: "photo-1556911220-bff31c812dba",
-    description: "Useful kitchen accessories.",
-    hindiDescription: "रसोई में उपयोगी सामान।",
-  },
-  {
-    id: 5,
-    name: "Beauty Collection",
-    hindiName: "ब्यूटी कलेक्शन",
-    category: "Beauty",
-    brand: "Demo Beauty",
-    own: false,
-    price: 899,
-    mrp: 1299,
-    image: "photo-1596462502278-27bfdc403348",
-    description: "Beauty and personal care collection.",
-    hindiDescription: "सौंदर्य और व्यक्तिगत देखभाल उत्पाद।",
-  },
-  {
-    id: 6,
-    name: "Agriculture Equipment",
-    hindiName: "कृषि उपकरण",
-    category: "Agriculture",
-    brand: "DRONA SAJIVANI",
-    own: true,
-    price: 4999,
-    mrp: 6499,
-    image: "photo-1500382017468-9049fed747ef",
-    description: "Agricultural equipment category product.",
-    hindiDescription: "खेती के उपकरणों का डेमो उत्पाद।",
-  },
-  {
-    id: 7,
-    name: "Industrial Supplies",
-    hindiName: "औद्योगिक सामान",
-    category: "Industrial",
-    brand: "Demo Industrial",
-    own: false,
-    price: 3499,
-    mrp: 4999,
-    image: "photo-1565043589221-1a6fd9ae45c7",
-    description: "Industrial supplies and materials.",
-    hindiDescription: "उद्योगों में उपयोग होने वाला सामान।",
-  },
-  {
-    id: 8,
-    name: "Business Machinery",
-    hindiName: "व्यापारिक मशीनरी",
-    category: "Machinery",
-    brand: "Demo Machines",
-    own: false,
-    price: 15999,
-    mrp: 19999,
-    image: "photo-1581091226825-a6a2a5aee158",
-    description: "Machinery for business applications.",
-    hindiDescription: "व्यापार में उपयोग होने वाली मशीनरी।",
-  },
-  {
-    id: 9,
-    name: "Sports Shoes",
-    hindiName: "स्पोर्ट्स जूते",
-    category: "Fashion",
-    brand: "Demo Fashion",
-    own: false,
-    price: 1499,
-    mrp: 2499,
-    image: "photo-1542291026-7eec264c27ff",
-    description: "Comfortable sports shoes.",
-    hindiDescription: "आरामदायक स्पोर्ट्स जूते।",
-  },
-  {
-    id: 10,
-    name: "Laptop Computer",
-    hindiName: "लैपटॉप कंप्यूटर",
-    category: "Electronics",
-    brand: "Demo Tech",
-    own: false,
-    price: 39999,
-    mrp: 45999,
-    image: "photo-1496181133206-80ce9b88a853",
-    description: "Laptop for work and study.",
-    hindiDescription: "काम और पढ़ाई के लिए लैपटॉप।",
-  },
-  {
-    id: 11,
-    name: "Fresh Vegetables",
-    hindiName: "ताजी सब्जियां",
-    category: "Grocery",
-    brand: "DRONA SAJIVANI",
-    own: true,
-    price: 399,
-    mrp: 499,
-    image: "photo-1540420773420-3366772f4999",
-    description: "Fresh vegetable assortment.",
-    hindiDescription: "ताजी सब्जियों का पैक।",
-  },
-  {
-    id: 12,
-    name: "Home Furniture",
-    hindiName: "घरेलू फर्नीचर",
-    category: "Home & Kitchen",
-    brand: "Demo Home",
-    own: false,
-    price: 6999,
-    mrp: 8999,
-    image: "photo-1555041469-a586c61ea9bc",
-    description: "Furniture for modern homes.",
-    hindiDescription: "आधुनिक घरों के लिए फर्नीचर।",
-  },
-  {
-    id: 13,
-    name: "Skin Care Products",
-    hindiName: "स्किन केयर उत्पाद",
-    category: "Beauty",
-    brand: "Demo Beauty",
-    own: false,
-    price: 699,
-    mrp: 999,
-    image: "photo-1556229010-6c3f2c9ca5f8",
-    description: "Daily skin care products.",
-    hindiDescription: "रोजाना त्वचा की देखभाल के उत्पाद।",
-  },
-  {
-    id: 14,
-    name: "Agriculture Seeds",
-    hindiName: "कृषि बीज",
-    category: "Agriculture",
-    brand: "DRONA SAJIVANI",
-    own: true,
-    price: 899,
-    mrp: 1199,
-    image: "photo-1416879595882-3373a0480b5b",
-    description: "Agricultural seeds category.",
-    hindiDescription: "कृषि बीजों का डेमो उत्पाद।",
-  },
-  {
-    id: 15,
-    name: "Industrial Tools",
-    hindiName: "औद्योगिक औजार",
-    category: "Industrial",
-    brand: "Demo Industrial",
-    own: false,
-    price: 2499,
-    mrp: 3499,
-    image: "photo-1504148455328-c376907d081c",
-    description: "Tools for industrial applications.",
-    hindiDescription: "औद्योगिक कार्यों के लिए औजार।",
-  },
-  {
-    id: 16,
-    name: "Factory Machinery",
-    hindiName: "फैक्ट्री मशीनरी",
-    category: "Machinery",
-    brand: "Demo Machines",
-    own: false,
-    price: 59999,
-    mrp: 74999,
-    image: "photo-1581092160562-40aa08e78837",
-    description: "Industrial machinery category product.",
-    hindiDescription: "फैक्ट्री मशीनरी का डेमो उत्पाद।",
-  },
-  {
-    id: 17,
-    name: "Fashion Handbag",
-    hindiName: "फैशन हैंडबैग",
-    category: "Fashion",
-    brand: "Demo Fashion",
-    own: false,
-    price: 1199,
-    mrp: 1799,
-    image: "photo-1547949003-9792a18a2601",
-    description: "Stylish everyday handbag.",
-    hindiDescription: "स्टाइलिश हैंडबैग।",
-  },
-  {
-    id: 18,
-    name: "Wireless Headphones",
-    hindiName: "वायरलेस हेडफोन",
-    category: "Electronics",
-    brand: "Demo Tech",
-    own: false,
-    price: 1999,
-    mrp: 2999,
-    image: "photo-1505740420928-5e560c06d30e",
-    description: "Wireless audio headphones.",
-    hindiDescription: "वायरलेस ऑडियो हेडफोन।",
-  },
-  {
-    id: 19,
-    name: "Premium Food Pack",
-    hindiName: "प्रीमियम फूड पैक",
-    category: "Grocery",
-    brand: "DRONA SAJIVANI",
-    own: true,
-    price: 999,
-    mrp: 1399,
-    image: "photo-1504674900247-0877df9cc836",
-    description: "Assorted food essentials.",
-    hindiDescription: "खाद्य सामग्री का पैक।",
-  },
-  {
-    id: 20,
-    name: "Home Decoration",
-    hindiName: "घर की सजावट",
-    category: "Home & Kitchen",
-    brand: "Demo Home",
-    own: false,
-    price: 1599,
-    mrp: 2299,
-    image: "photo-1600210492486-724fe5c67fb0",
-    description: "Decorative items for your home.",
-    hindiDescription: "घर की सजावट का सामान।",
-  },
-];
+function money(
+  amount: number | null,
+  currency: string | null = "INR"
+) {
+  if (amount === null || !Number.isFinite(Number(amount))) {
+    return "—";
+  }
 
-const money = (amount: number) =>
-  `₹${amount.toLocaleString("en-IN")}`;
+  try {
+    return new Intl.NumberFormat("en-IN", {
+      style: "currency",
+      currency: currency || "INR",
+      maximumFractionDigits: 2,
+    }).format(Number(amount));
+  } catch {
+    return `${currency || "INR"} ${amount}`;
+  }
+}
+
+function ProductImage({
+  product,
+}: {
+  product: Product;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  const validUrl =
+    product.image_url &&
+    /^https:\/\//i.test(product.image_url);
+
+  if (!validUrl || failed) {
+    return (
+      <div
+        style={{
+          height: 200,
+          background: "#e8f3eb",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 45,
+        }}
+      >
+        📦
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={product.image_url || ""}
+      alt={product.product_name}
+      loading="lazy"
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+      style={{
+        width: "100%",
+        height: 200,
+        objectFit: "cover",
+        display: "block",
+      }}
+    />
+  );
+}
 
 export default function Home() {
+  const [products, setProducts] = useState<Product[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [mode, setMode] = useState<Mode>("retail");
   const [language, setLanguage] = useState<Language>("EN");
-  const [cart, setCart] = useState<number[]>([]);
   const [category, setCategory] = useState("All");
   const [brandFilter, setBrandFilter] = useState("all");
+  const [cart, setCart] = useState<string[]>([]);
   const [selected, setSelected] = useState<Product | null>(null);
   const [showCart, setShowCart] = useState(false);
 
   const hindi = language === "HI";
 
-  const t = (english: string, hindiText: string) =>
-    hindi ? hindiText : english;
+  const t = (en: string, hi: string) =>
+    hindi ? hi : en;
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadProducts() {
+      setLoading(true);
+      setError("");
+
+      try {
+        const url =
+          process.env.NEXT_PUBLIC_SUPABASE_URL;
+
+        const key =
+          process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+
+        if (!url || !key) {
+          throw new Error(
+            "Supabase configuration is missing."
+          );
+        }
+
+        const baseUrl = url
+          .replace(/\/+$/, "")
+          .replace(/\/rest\/v1$/, "");
+
+        const columns = [
+          "id",
+          "product_name",
+          "category",
+          "brand",
+          "description",
+          "image_url",
+          "mrp",
+          "retail_price",
+          "wholesale_price",
+          "moq",
+          "stock",
+          "gst_rate",
+          "currency",
+          "status",
+        ].join(",");
+
+        const endpoint =
+          `${baseUrl}/rest/v1/products` +
+          `?select=${columns}` +
+          `&status=eq.approved` +
+          `&order=created_at.desc`;
+
+        const response = await fetch(endpoint, {
+          method: "GET",
+          headers: {
+            apikey: key,
+            Accept: "application/json",
+          },
+          cache: "no-store",
+          signal: controller.signal,
+        });
+
+        if (!response.ok) {
+          throw new Error(
+            `Product loading failed (${response.status}).`
+          );
+        }
+
+        const data: Product[] = await response.json();
+
+        if (!Array.isArray(data)) {
+          throw new Error("Invalid product data.");
+        }
+
+        setProducts(
+          data.filter(
+            (product) => product.status === "approved"
+          )
+        );
+      } catch (err) {
+        if (controller.signal.aborted) return;
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Unable to load products."
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    }
+
+    loadProducts();
+
+    return () => controller.abort();
+  }, []);
+
+  const allCategories = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          ...categories,
+          ...products
+            .map((product) => product.category)
+            .filter(Boolean),
+        ])
+      ),
+    [products]
+  );
 
   const filteredProducts = useMemo(() => {
     const query = search.trim().toLowerCase();
 
-    return demoProducts.filter((product) => {
-      const matchesSearch =
-        product.name.toLowerCase().includes(query) ||
-        product.hindiName.includes(query) ||
-        product.brand.toLowerCase().includes(query) ||
-        product.category.toLowerCase().includes(query);
+    return products.filter((product) => {
+      const own =
+        (product.brand || "").trim().toUpperCase() ===
+        "DRONA SAJIVANI";
+
+      const matchesSearch = [
+        product.product_name,
+        product.brand,
+        product.category,
+        product.description,
+      ].some((value) =>
+        String(value || "").toLowerCase().includes(query)
+      );
 
       const matchesCategory =
-        category === "All" || product.category === category;
+        category === "All" ||
+        product.category === category;
 
       const matchesBrand =
         brandFilter === "all" ||
-        (brandFilter === "own" && product.own) ||
-        (brandFilter === "other" && !product.own);
+        (brandFilter === "own" && own) ||
+        (brandFilter === "other" && !own);
 
-      return matchesSearch && matchesCategory && matchesBrand;
+      return (
+        matchesSearch &&
+        matchesCategory &&
+        matchesBrand
+      );
     });
-  }, [search, category, brandFilter]);
+  }, [products, search, category, brandFilter]);
 
   const cartProducts = cart
-    .map((id) => demoProducts.find((p) => p.id === id))
+    .map((id) =>
+      products.find((p) => String(p.id) === id)
+    )
     .filter((p): p is Product => Boolean(p));
 
-  const cartTotal = cartProducts.reduce(
-    (total, product) => total + product.price,
-    0
-  );
+  const cartTotals = cartProducts.reduce<
+    Record<string, number>
+  >((totals, product) => {
+    const currency = product.currency || "INR";
+
+    totals[currency] =
+      (totals[currency] || 0) +
+      Number(product.retail_price || 0);
+
+    return totals;
+  }, {});
+
+  function getPrice(product: Product) {
+    return mode === "retail"
+      ? product.retail_price
+      : product.wholesale_price;
+  }
 
   function addToCart(product: Product) {
-    setCart((previous) => [...previous, product.id]);
+    const id = String(product.id);
+
+    const quantity = cart.filter(
+      (item) => item === id
+    ).length;
+
+    if (
+      product.retail_price === null ||
+      Number(product.stock || 0) <= quantity
+    ) {
+      alert(
+        t(
+          "Product or required quantity unavailable.",
+          "प्रोडक्ट या आवश्यक मात्रा उपलब्ध नहीं है।"
+        )
+      );
+      return;
+    }
+
+    setCart((previous) => [...previous, id]);
+
     alert(
       t(
-        `${product.name} added to cart.`,
-        `${product.hindiName} कार्ट में जोड़ दिया गया।`
+        "Product added to cart.",
+        "प्रोडक्ट कार्ट में जोड़ दिया गया।"
       )
     );
   }
 
   function buyNow(product: Product) {
     alert(
-      t(
-        `Demo Checkout\n\nProduct: ${product.name}\nPrice: ${money(
-          product.price
-        )}\n\nOnline ordering is not active yet.`,
-        `डेमो चेकआउट\n\nप्रोडक्ट: ${product.hindiName}\nकीमत: ${money(
-          product.price
-        )}\n\nऑनलाइन ऑर्डर अभी शुरू नहीं हुए हैं।`
-      )
+      `${product.product_name}\n` +
+        `${money(
+          product.retail_price,
+          product.currency
+        )}\n\n` +
+        t(
+          "Online checkout is not active yet.",
+          "ऑनलाइन चेकआउट अभी शुरू नहीं हुआ है।"
+        )
     );
   }
 
   function requestQuote(product: Product) {
-    const buyerName = prompt(
-      t("Enter Buyer / Business Name:", "खरीदार / व्यवसाय का नाम:")
+    const buyer = prompt(
+      t(
+        "Buyer / Business Name",
+        "खरीदार / व्यवसाय का नाम"
+      )
     );
-    if (!buyerName?.trim()) return;
+
+    if (!buyer?.trim()) return;
 
     const mobile = prompt(
-      t("Enter Mobile Number:", "मोबाइल नंबर:")
+      t("Mobile Number", "मोबाइल नंबर")
     );
+
     if (!mobile?.trim()) return;
 
-    const quantity = prompt(
-      t("Enter Bulk Quantity:", "थोक मात्रा दर्ज करें:")
+    const minimum = Math.max(
+      1,
+      Number(product.moq || 1)
     );
-    if (!quantity?.trim() || Number(quantity) <= 0) return;
+
+    const quantity = prompt(
+      t(
+        `Quantity (Minimum ${minimum})`,
+        `मात्रा (न्यूनतम ${minimum})`
+      )
+    );
+
+    if (
+      !quantity ||
+      !Number.isSafeInteger(Number(quantity)) ||
+      Number(quantity) < minimum
+    ) {
+      alert(
+        t(
+          "Invalid quantity or below MOQ.",
+          "गलत मात्रा या न्यूनतम मात्रा से कम।"
+        )
+      );
+      return;
+    }
 
     const country = prompt(
-      t("Enter Delivery Country:", "डिलीवरी का देश:")
+      t("Delivery Country", "डिलीवरी का देश")
     );
+
     if (!country?.trim()) return;
 
     alert(
-      `DRONA SAJIVANI - Wholesale Enquiry\n\n` +
-        `Product: ${product.name}\n` +
-        `Brand: ${product.brand}\n` +
-        `Buyer: ${buyerName}\n` +
+      `DRONA SAJIVANI\n\n` +
+        `Product: ${product.product_name}\n` +
+        `Buyer: ${buyer}\n` +
         `Mobile: ${mobile}\n` +
         `Quantity: ${quantity}\n` +
         `Country: ${country}\n\n` +
         t(
-          "Demo enquiry prepared. Not sent to supplier.",
-          "डेमो पूछताछ तैयार है। सप्लायर को नहीं भेजी गई।"
+          "Demo enquiry only. Not sent to supplier.",
+          "डेमो पूछताछ। सप्लायर को नहीं भेजी गई है।"
         )
     );
   }
@@ -453,7 +440,6 @@ export default function Home() {
               <h1
                 style={{
                   fontSize: 23,
-                  fontWeight: "bold",
                   margin: 0,
                 }}
               >
@@ -474,17 +460,17 @@ export default function Home() {
 
           <div style={{ display: "flex", gap: 10 }}>
             <button
-              onClick={() =>
-                setLanguage(language === "EN" ? "HI" : "EN")
-              }
               style={headerButton}
+              onClick={() =>
+                setLanguage(hindi ? "EN" : "HI")
+              }
             >
-              {language === "EN" ? "हिन्दी" : "English"}
+              {hindi ? "English" : "हिन्दी"}
             </button>
 
             <button
-              onClick={() => setShowCart(true)}
               style={headerButton}
+              onClick={() => setShowCart(true)}
             >
               🛒 {cart.length}
             </button>
@@ -514,7 +500,7 @@ export default function Home() {
           )}
         </h2>
 
-        <p style={{ fontSize: 17, marginBottom: 25 }}>
+        <p style={{ marginBottom: 25 }}>
           {t(
             "Shop Retail. Buy Wholesale. Trade Worldwide.",
             "भारत और दुनिया के लिए रिटेल एवं होलसेल मार्केटप्लेस"
@@ -524,8 +510,8 @@ export default function Home() {
         <div
           style={{
             display: "flex",
-            justifyContent: "center",
             flexWrap: "wrap",
+            justifyContent: "center",
             gap: 12,
           }}
         >
@@ -554,20 +540,21 @@ export default function Home() {
       >
         <input
           type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
           placeholder={t(
             "Search products or brands...",
             "प्रोडक्ट या ब्रांड खोजें..."
           )}
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
           style={{
             width: "100%",
+            boxSizing: "border-box",
             padding: 16,
             borderRadius: 12,
             border: "1px solid #ddd",
-            fontSize: 16,
             background: "white",
             color: "#173b2b",
+            fontSize: 16,
           }}
         />
 
@@ -575,25 +562,12 @@ export default function Home() {
           {t("Shop by Category", "सभी कैटेगरी")}
         </h2>
 
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: 10,
-            marginBottom: 25,
-          }}
-        >
-          {["All", ...categories].map((item) => (
+        <div style={filterContainer}>
+          {["All", ...allCategories].map((item) => (
             <button
               key={item}
               onClick={() => setCategory(item)}
-              style={{
-                ...filterButton,
-                background:
-                  category === item ? "#087544" : "white",
-                color:
-                  category === item ? "white" : "#173b2b",
-              }}
+              style={filterButton(category === item)}
             >
               {item === "All" ? t("All", "सभी") : item}
             </button>
@@ -604,16 +578,13 @@ export default function Home() {
           {t("Shop by Brand", "कंपनी के अनुसार प्रोडक्ट")}
         </h2>
 
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: 10,
-            marginBottom: 35,
-          }}
-        >
+        <div style={filterContainer}>
           {[
-            { id: "all", en: "All Brands", hi: "सभी कंपनियाँ" },
+            {
+              id: "all",
+              en: "All Brands",
+              hi: "सभी कंपनियाँ",
+            },
             {
               id: "own",
               en: "DRONA SAJIVANI",
@@ -628,13 +599,9 @@ export default function Home() {
             <button
               key={item.id}
               onClick={() => setBrandFilter(item.id)}
-              style={{
-                ...filterButton,
-                background:
-                  brandFilter === item.id ? "#087544" : "white",
-                color:
-                  brandFilter === item.id ? "white" : "#173b2b",
-              }}
+              style={filterButton(
+                brandFilter === item.id
+              )}
             >
               {hindi ? item.hi : item.en}
             </button>
@@ -650,76 +617,93 @@ export default function Home() {
               )}
         </h2>
 
-        <p style={{ marginBottom: 20, color: "#64746b" }}>
-          {filteredProducts.length}{" "}
-          {t("Demo Products", "डेमो प्रोडक्ट")}
-        </p>
+        {loading && (
+          <p style={noticeStyle}>
+            {t(
+              "Loading products...",
+              "प्रोडक्ट लोड हो रहे हैं..."
+            )}
+          </p>
+        )}
+
+        {error && (
+          <div
+            style={{
+              ...noticeStyle,
+              color: "#991b1b",
+            }}
+          >
+            <p>{error}</p>
+
+            <button
+              style={greenButton}
+              onClick={() => window.location.reload()}
+            >
+              {t("Try Again", "दोबारा कोशिश करें")}
+            </button>
+          </div>
+        )}
+
+        {!loading && !error && (
+          <p style={{ color: "#64746b" }}>
+            {filteredProducts.length}{" "}
+            {t("Approved Products", "स्वीकृत प्रोडक्ट")}
+          </p>
+        )}
 
         <div
           style={{
             display: "grid",
             gridTemplateColumns:
-              "repeat(auto-fit,minmax(220px,1fr))",
+              "repeat(auto-fit,minmax(min(220px,100%),1fr))",
             gap: 20,
           }}
         >
           {filteredProducts.map((product) => {
-            const discount = Math.round(
-              ((product.mrp - product.price) / product.mrp) * 100
-            );
+            const price = getPrice(product);
+
+            const mrp = Number(product.mrp || 0);
+
+            const discount =
+              mode === "retail" &&
+              price !== null &&
+              mrp > Number(price) &&
+              mrp > 0
+                ? Math.round(
+                    ((mrp - Number(price)) / mrp) * 100
+                  )
+                : 0;
+
+            const available =
+              Number(product.stock || 0) > 0;
 
             return (
-              <div
+              <article
                 key={product.id}
                 style={{
                   background: "white",
                   borderRadius: 16,
                   overflow: "hidden",
-                  boxShadow: "0 4px 15px rgba(0,0,0,0.07)",
+                  boxShadow:
+                    "0 4px 15px rgba(0,0,0,0.07)",
                 }}
               >
-                <div
-                  style={{
-                    position: "relative",
-                    background: "#edf7ef",
-                  }}
-                >
-                  <img
-                    src={`https://images.unsplash.com/${product.image}?auto=format&fit=crop&w=600&q=80`}
-                    alt={product.name}
-                    loading="lazy"
-                    style={{
-                      width: "100%",
-                      height: 200,
-                      objectFit: "cover",
-                      display: "block",
-                    }}
-                  />
+                <div style={{ position: "relative" }}>
+                  <ProductImage product={product} />
 
-                  <span
-                    style={{
-                      position: "absolute",
-                      top: 10,
-                      left: 10,
-                      background: "#d4af37",
-                      color: "#173b2b",
-                      padding: "6px 9px",
-                      borderRadius: 6,
-                      fontSize: 12,
-                      fontWeight: "bold",
-                    }}
-                  >
-                    {discount}% OFF
-                  </span>
+                  {discount > 0 && (
+                    <span style={discountBadge}>
+                      {discount}% OFF
+                    </span>
+                  )}
                 </div>
 
                 <div style={{ padding: 18 }}>
                   <p
                     style={{
                       color: "#087544",
-                      fontSize: 12,
                       fontWeight: "bold",
-                      marginBottom: 8,
+                      fontSize: 12,
                     }}
                   >
                     {product.brand}
@@ -728,52 +712,88 @@ export default function Home() {
                   <h3
                     style={{
                       fontSize: 18,
-                      fontWeight: "bold",
                       minHeight: 45,
                     }}
                   >
-                    {hindi ? product.hindiName : product.name}
+                    {product.product_name}
                   </h3>
 
                   <p
                     style={{
                       color: "#777",
                       fontSize: 13,
-                      marginTop: 8,
                     }}
                   >
                     {product.category}
                   </p>
 
-                  <div style={{ margin: "14px 0" }}>
-                    <span
+                  <p
+                    style={{
+                      fontSize: 12,
+                      color: "#64746b",
+                    }}
+                  >
+                    {mode === "retail"
+                      ? t("Retail Price", "खुदरा कीमत")
+                      : t(
+                          "Wholesale Price",
+                          "थोक कीमत"
+                        )}
+                  </p>
+
+                  <div style={{ margin: "12px 0" }}>
+                    <strong
                       style={{
                         color: "#087544",
-                        fontSize: 22,
-                        fontWeight: "bold",
+                        fontSize: 23,
                       }}
                     >
-                      {money(product.price)}
-                    </span>
+                      {money(price, product.currency)}
+                    </strong>
 
-                    <span
-                      style={{
-                        color: "#888",
-                        textDecoration: "line-through",
-                        marginLeft: 10,
-                        fontSize: 14,
-                      }}
-                    >
-                      {money(product.mrp)}
-                    </span>
+                    {discount > 0 && (
+                      <span
+                        style={{
+                          marginLeft: 10,
+                          color: "#888",
+                          textDecoration: "line-through",
+                        }}
+                      >
+                        {money(
+                          product.mrp,
+                          product.currency
+                        )}
+                      </span>
+                    )}
                   </div>
+
+                  <p
+                    style={{
+                      color: available
+                        ? "#087544"
+                        : "#b91c1c",
+                      fontSize: 13,
+                    }}
+                  >
+                    {available
+                      ? `${t("In Stock", "उपलब्ध स्टॉक")}: ${
+                          product.stock
+                        }`
+                      : t(
+                          "Out of Stock",
+                          "स्टॉक उपलब्ध नहीं"
+                        )}
+                  </p>
+
+                  {mode === "wholesale" && (
+                    <p style={{ fontSize: 13 }}>
+                      MOQ: {product.moq || 1}
+                    </p>
+                  )}
 
                   <button
                     onClick={() => setSelected(product)}
-                    style={{
-                      ...outlineButton,
-                      marginBottom: 10,
-                    }}
+                    style={outlineButton}
                   >
                     {t("View Details", "पूरी जानकारी")}
                   </button>
@@ -781,18 +801,33 @@ export default function Home() {
                   {mode === "retail" ? (
                     <>
                       <button
+                        disabled={
+                          !available || price === null
+                        }
                         onClick={() => addToCart(product)}
                         style={{
                           ...goldButton,
-                          marginBottom: 10,
+                          opacity:
+                            available && price !== null
+                              ? 1
+                              : 0.5,
                         }}
                       >
                         🛒 {t("Add to Cart", "कार्ट में डालें")}
                       </button>
 
                       <button
+                        disabled={
+                          !available || price === null
+                        }
                         onClick={() => buyNow(product)}
-                        style={greenButton}
+                        style={{
+                          ...greenButton,
+                          opacity:
+                            available && price !== null
+                              ? 1
+                              : 0.5,
+                        }}
                       >
                         {t("Buy Now", "अभी खरीदें")}
                       </button>
@@ -806,16 +841,21 @@ export default function Home() {
                     </button>
                   )}
                 </div>
-              </div>
+              </article>
             );
           })}
         </div>
 
-        {filteredProducts.length === 0 && (
-          <p style={{ textAlign: "center", padding: 30 }}>
-            {t("No products found", "कोई प्रोडक्ट नहीं मिला")}
-          </p>
-        )}
+        {!loading &&
+          !error &&
+          filteredProducts.length === 0 && (
+            <p style={noticeStyle}>
+              {t(
+                "No approved products found.",
+                "कोई स्वीकृत प्रोडक्ट नहीं मिला।"
+              )}
+            </p>
+          )}
       </section>
 
       <section
@@ -832,7 +872,7 @@ export default function Home() {
           )}
         </h2>
 
-        <p style={{ marginBottom: 20 }}>
+        <p>
           Retail • Wholesale • Import • Export
         </p>
 
@@ -858,20 +898,13 @@ export default function Home() {
           textAlign: "center",
         }}
       >
-        <h3
-          style={{
-            color: "#d4af37",
-            fontWeight: "bold",
-          }}
-        >
+        <h3 style={{ color: "#d4af37" }}>
           DRONA SAJIVANI
         </h3>
 
-        <p style={{ marginTop: 10 }}>
-          India • International Marketplace
-        </p>
+        <p>India • International Marketplace</p>
 
-        <p style={{ marginTop: 12, fontSize: 13 }}>
+        <p style={{ fontSize: 13 }}>
           © {new Date().getFullYear()} DRONA SAJIVANI.
           All Rights Reserved.
         </p>
@@ -881,57 +914,54 @@ export default function Home() {
         <div style={overlayStyle}>
           <div style={modalStyle}>
             <button
-              onClick={() => setSelected(null)}
               style={closeButton}
+              onClick={() => setSelected(null)}
             >
               ✕
             </button>
 
-            <img
-              src={`https://images.unsplash.com/${selected.image}?auto=format&fit=crop&w=600&q=80`}
-              alt={selected.name}
-              style={{
-                width: "100%",
-                height: 200,
-                objectFit: "cover",
-                borderRadius: 12,
-              }}
-            />
+            <ProductImage product={selected} />
 
-            <h2 style={{ marginTop: 15 }}>
-              {hindi ? selected.hindiName : selected.name}
-            </h2>
+            <h2>{selected.product_name}</h2>
 
-            <p style={{ marginTop: 10 }}>
+            <p>
               {t("Brand", "कंपनी")}: {selected.brand}
             </p>
 
-            <p style={{ marginTop: 10 }}>
-              {hindi
-                ? selected.hindiDescription
-                : selected.description}
+            <p style={{ whiteSpace: "pre-wrap" }}>
+              {selected.description}
             </p>
 
-            <p
-              style={{
-                fontSize: 24,
-                fontWeight: "bold",
-                color: "#087544",
-                margin: "15px 0",
-              }}
-            >
-              {money(selected.price)}
+            <h2 style={{ color: "#087544" }}>
+              {money(
+                getPrice(selected),
+                selected.currency
+              )}
+            </h2>
+
+            <p>
+              {t("Stock", "स्टॉक")}:{" "}
+              {selected.stock ?? 0}
             </p>
+
+            <p>
+              GST:{" "}
+              {selected.gst_rate === null
+                ? "—"
+                : `${selected.gst_rate}%`}
+            </p>
+
+            {mode === "wholesale" && (
+              <p>MOQ: {selected.moq || 1}</p>
+            )}
 
             <button
-              onClick={() => {
-                if (mode === "retail") {
-                  addToCart(selected);
-                } else {
-                  requestQuote(selected);
-                }
-              }}
               style={greenButton}
+              onClick={() =>
+                mode === "retail"
+                  ? addToCart(selected)
+                  : requestQuote(selected)
+              }
             >
               {mode === "retail"
                 ? t("Add to Cart", "कार्ट में डालें")
@@ -945,13 +975,13 @@ export default function Home() {
         <div style={overlayStyle}>
           <div style={modalStyle}>
             <button
-              onClick={() => setShowCart(false)}
               style={closeButton}
+              onClick={() => setShowCart(false)}
             >
               ✕
             </button>
 
-            <h2 style={sectionTitle}>
+            <h2>
               🛒 {t("Shopping Cart", "शॉपिंग कार्ट")}
             </h2>
 
@@ -978,50 +1008,58 @@ export default function Home() {
                   >
                     <div>
                       <strong>
-                        {hindi
-                          ? product.hindiName
-                          : product.name}
+                        {product.product_name}
                       </strong>
-                      <p>{money(product.price)}</p>
+
+                      <p>
+                        {money(
+                          product.retail_price,
+                          product.currency
+                        )}
+                      </p>
                     </div>
 
                     <button
-                      onClick={() =>
-                        setCart((previous) =>
-                          previous.filter(
-                            (_, itemIndex) => itemIndex !== index
-                          )
-                        )
-                      }
                       style={{
-                        border: "none",
                         background: "#fee2e2",
                         color: "#991b1b",
+                        border: "none",
                         borderRadius: 8,
                         padding: 10,
                         cursor: "pointer",
                       }}
+                      onClick={() =>
+                        setCart((previous) =>
+                          previous.filter(
+                            (_, i) => i !== index
+                          )
+                        )
+                      }
                     >
                       {t("Remove", "हटाएँ")}
                     </button>
                   </div>
                 ))}
 
-                <h3 style={{ margin: "20px 0" }}>
-                  {t("Total", "कुल राशि")}:{" "}
-                  {money(cartTotal)}
-                </h3>
+                {Object.entries(cartTotals).map(
+                  ([currency, total]) => (
+                    <h3 key={currency}>
+                      {t("Total", "कुल राशि")}:{" "}
+                      {money(total, currency)}
+                    </h3>
+                  )
+                )}
 
                 <button
+                  style={greenButton}
                   onClick={() =>
                     alert(
                       t(
-                        "Demo cart only. Checkout is coming soon.",
-                        "यह डेमो कार्ट है। चेकआउट जल्द शुरू होगा।"
+                        "Checkout is coming soon.",
+                        "चेकआउट जल्द शुरू होगा।"
                       )
                     )
                   }
-                  style={greenButton}
                 >
                   {t("Checkout", "चेकआउट")}
                 </button>
@@ -1047,26 +1085,27 @@ const headerButton = {
 const sectionTitle = {
   fontSize: 26,
   fontWeight: "bold" as const,
+  marginTop: 25,
   marginBottom: 22,
 };
 
-const filterButton = {
-  padding: "12px 16px",
-  borderRadius: 25,
-  border: "1px solid #ddd",
-  cursor: "pointer",
+const filterContainer = {
+  display: "flex",
+  flexWrap: "wrap" as const,
+  gap: 10,
+  marginBottom: 25,
 };
 
-const goldButton = {
-  background: "#d4af37",
-  color: "#173b2b",
-  border: "none",
-  padding: 13,
-  width: "100%",
-  borderRadius: 9,
-  fontWeight: "bold" as const,
-  cursor: "pointer",
-};
+function filterButton(active: boolean) {
+  return {
+    padding: "12px 16px",
+    borderRadius: 25,
+    border: "1px solid #ddd",
+    cursor: "pointer",
+    background: active ? "#087544" : "white",
+    color: active ? "white" : "#173b2b",
+  };
+}
 
 const greenButton = {
   background: "#087544",
@@ -1077,63 +1116,20 @@ const greenButton = {
   borderRadius: 9,
   fontWeight: "bold" as const,
   cursor: "pointer",
+  marginTop: 10,
+};
+
+const goldButton = {
+  ...greenButton,
+  background: "#d4af37",
+  color: "#173b2b",
 };
 
 const outlineButton = {
+  ...greenButton,
   background: "white",
   color: "#087544",
   border: "1px solid #087544",
-  padding: 12,
-  width: "100%",
-  borderRadius: 9,
-  fontWeight: "bold" as const,
-  cursor: "pointer",
 };
 
-const overlayStyle = {
-  position: "fixed" as const,
-  inset: 0,
-  background: "rgba(0,0,0,0.6)",
-  display: "flex",
-  justifyContent: "center",
-  alignItems: "center",
-  padding: 16,
-  zIndex: 1000,
-};
-
-const modalStyle = {
-  background: "white",
-  color: "#173b2b",
-  padding: 25,
-  borderRadius: 16,
-  width: "100%",
-  maxWidth: 500,
-  maxHeight: "85vh",
-  overflowY: "auto" as const,
-  position: "relative" as const,
-};
-
-const closeButton = {
-  position: "absolute" as const,
-  right: 12,
-  top: 12,
-  border: "none",
-  background: "#e8f3eb",
-  color: "#173b2b",
-  borderRadius: 8,
-  padding: 10,
-  cursor: "pointer",
-  zIndex: 2,
-};
-
-function modeButton(active: boolean) {
-  return {
-    background: active ? "#d4af37" : "white",
-    color: "#173b2b",
-    padding: "14px 22px",
-    border: "none",
-    borderRadius: 10,
-    fontWeight: "bold" as const,
-    cursor: "pointer",
-  };
-}
+const discountBadge
