@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import Link from "next/link";
+import { createClient } from "../../../lib/supabase";
 
 type SellerForm = {
   businessName: string;
@@ -37,8 +38,45 @@ export default function SellerRegistration() {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [success, setSuccess] = useState(false);
-
+  
+const [checkingAuth, setCheckingAuth] = useState(true);
+const [loggedIn, setLoggedIn] = useState(false);
+const [verifiedEmail, setVerifiedEmail] = useState("");
   const hindi = language === "HI";
+  useEffect(() => {
+  async function checkAuth() {
+    try {
+      const supabase = createClient();
+
+      const {
+        data: { user },
+        error,
+      } = await supabase.auth.getUser();
+
+      if (error || !user) {
+        setLoggedIn(false);
+        return;
+      }
+
+      setLoggedIn(true);
+
+      if (user.email && user.email_confirmed_at) {
+        setVerifiedEmail(user.email);
+
+        setForm((previous) => ({
+          ...previous,
+          email: user.email || "",
+        }));
+      }
+    } catch {
+      setLoggedIn(false);
+    } finally {
+      setCheckingAuth(false);
+    }
+  }
+
+  checkAuth();
+}, []);
 
   function t(en: string, hi: string) {
     return hindi ? hi : en;
@@ -59,54 +97,64 @@ export default function SellerRegistration() {
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-
     if (loading) return;
 
-    setLoading(true);
-    setMessage("");
-    setSuccess(false);
+setLoading(true);
+setMessage("");
+setSuccess(false);
 
-    try {
-      const supabaseUrl =
-        process.env.NEXT_PUBLIC_SUPABASE_URL;
+try {
+  const supabase = createClient();
 
-      const supabaseKey =
-        process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  const {
+    data: { session },
+    error: sessionError,
+  } = await supabase.auth.getSession();
 
-      if (!supabaseUrl || !supabaseKey) {
-        throw new Error("Supabase configuration is missing.");
-      }
+  if (sessionError || !session?.access_token) {
+    throw new Error(
+      t(
+        "Please login first.",
+        "कृपया पहले लॉगिन करें।"
+      )
+    );
+  }
 
-      const url =
-        supabaseUrl.replace(/\/$/, "") +
-        "/rest/v1/seller_registration";
+  if (!verifiedEmail) {
+    throw new Error(
+      t(
+        "Email verification required.",
+        "ईमेल वेरिफिकेशन जरूरी है।"
+      )
+    );
+  }
 
-      const response = await fetch(url, {
-        method: "POST",
-        headers: {
-          apikey: supabaseKey,
-          "Content-Type": "application/json",
-          Prefer: "return=minimal",
-        },
-        body: JSON.stringify({
-          business_name: form.businessName.trim(),
-          owner_name: form.ownerName.trim(),
-          mobile: form.mobile.trim(),
-          email: form.email.trim().toLowerCase(),
-          business_type: form.businessType,
-          gst: form.gst.trim(),
-          address: form.address.trim(),
-          city: form.city.trim(),
-          state: form.state.trim(),
-          country: form.country.trim(),
-          selling_type: form.sellingType,
-        }),
-      });
+  const response = await fetch("/api/seller/register", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${session.access_token}`,
+    },
+    body: JSON.stringify({
+      businessName: form.businessName.trim(),
+      ownerName: form.ownerName.trim(),
+      mobile: form.mobile.trim(),
+      businessType: form.businessType,
+      gst: form.gst.trim(),
+      address: form.address.trim(),
+      city: form.city.trim(),
+      state: form.state.trim(),
+      country: form.country.trim(),
+      sellingType: form.sellingType,
+    }),
+  });
 
-      if (!response.ok) {
+  if (!response.ok) {
+
+    
         const errorData = await response.json().catch(() => null);
 
-        if (errorData?.code === "23505") {
+        if (response.status === 409) {
           throw new Error(
             t(
               "Your mobile number or email is already registered.",
@@ -128,13 +176,13 @@ export default function SellerRegistration() {
       setSuccess(true);
 
       setMessage(
-        t(
-          "Seller registration submitted successfully!",
-          "सेलर रजिस्ट्रेशन सफलतापूर्वक जमा हो गया!"
-        )
-      );
+  t(
+    "Registration successful. Waiting for admin approval.",
+    "रजिस्ट्रेशन सफल हुआ। एडमिन की मंजूरी का इंतजार है।"
+  )
+);
 
-      setForm({ ...initialForm });
+setForm({ ...initialForm, email: verifiedEmail });
 
     } catch (error) {
       setMessage(
@@ -266,6 +314,32 @@ export default function SellerRegistration() {
         )}
       </p>
 
+      {checkingAuth ? (
+  <p>{t("Checking login...", "लॉगिन की जाँच हो रही है...")}</p>
+) : !loggedIn ? (
+  <div style={{ padding: "15px", background: "#fef3c7" }}>
+    <p>
+      {t(
+        "Please login or create a seller account first.",
+        "कृपया पहले लॉगिन करें या सेलर अकाउंट बनाएँ।"
+      )}
+    </p>
+    <Link href="/seller/login">
+      {t("Seller Login / Signup", "सेलर लॉगिन / साइनअप")}
+    </Link>
+  </div>
+) : !verifiedEmail ? (
+  <p style={{ color: "red" }}>
+    {t(
+      "Please verify your email address.",
+      "कृपया अपना ईमेल वेरिफाई करें।"
+    )}
+  </p>
+) : (
+  <p style={{ color: "green" }}>
+    {t("Verified Email:", "सत्यापित ईमेल:")} {verifiedEmail}
+  </p>
+)}
       <form onSubmit={submit}>
         {fields.map((field) => (
           <div
@@ -294,6 +368,7 @@ export default function SellerRegistration() {
                   : "text"
               }
               value={form[field.name]}
+              readOnly={field.name === "email"}
               onChange={update}
               required={field.required}
               maxLength={
@@ -399,7 +474,7 @@ export default function SellerRegistration() {
 
         <button
           type="submit"
-          disabled={loading}
+        disabled={loading || checkingAuth || !loggedIn || !verifiedEmail || success}
           style={{
             width: "100%",
             padding: "15px",
