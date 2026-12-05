@@ -54,7 +54,6 @@ function money(
     return `${currency || "INR"} ${amount}`;
   }
 }
-
 function ProductImage({
   product,
 }: {
