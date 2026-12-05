@@ -59,36 +59,159 @@ function ProductImage({
 }: {
   product: Product;
 }) {
-  const [failed, setFailed] = useState(false);
+  const [imageUrl, setImageUrl] = useState("");
+  const [error, setError] = useState("");
 
-  const validUrl =
-    product.image_url &&
-    /^https:\/\//i.test(product.image_url);
+  useEffect(() => {
+    let active = true;
 
-  if (!validUrl || failed) {
+    setImageUrl("");
+    setError("");
+
+    async function loadImage() {
+      try {
+        const path = product.image_url?.trim();
+
+        if (!path) {
+          throw new Error("Image path missing");
+        }
+
+        if (/^https:\/\//i.test(path)) {
+          if (active) setImageUrl(path);
+          return;
+        }
+
+        const url =
+          process.env.NEXT_PUBLIC_SUPABASE_URL;
+
+        const key =
+          process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+
+        if (!url || !key) {
+          throw new Error("Configuration missing");
+        }
+
+        const baseUrl = url
+          .replace(/\/+$/, "")
+          .replace(/\/rest\/v1$/, "");
+
+        const safePath = path
+          .split("/")
+          .map(encodeURIComponent)
+          .join("/");
+
+        const headers: Record<string, string> = {
+          apikey: key,
+          "Content-Type": "application/json",
+        };
+
+        if (key.startsWith("eyJ")) {
+          headers.Authorization = `Bearer ${key}`;
+        }
+
+        const response = await fetch(
+          `${baseUrl}/storage/v1/object/sign/product-images/${safePath}`,
+          {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              expiresIn: 3600,
+            }),
+            cache: "no-store",
+          }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            `Image API Error: ${response.status} - ${
+              data.message || data.error || "Unknown"
+            }`
+          );
+        }
+
+        const signedPath =
+          data.signedURL || data.signedUrl;
+
+        if (!signedPath) {
+          throw new Error("Signed URL missing");
+        }
+
+        let finalUrl = "";
+
+        if (signedPath.startsWith("https://")) {
+          finalUrl = signedPath;
+        } else if (
+          signedPath.startsWith("/storage/v1/")
+        ) {
+          finalUrl = `${baseUrl}${signedPath}`;
+        } else {
+          finalUrl =
+            `${baseUrl}/storage/v1/` +
+            signedPath.replace(/^\/+/, "");
+        }
+
+        if (active) {
+          setImageUrl(finalUrl);
+        }
+      } catch (err) {
+        if (active) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Image loading failed"
+          );
+        }
+      }
+    }
+
+    loadImage();
+
+    return () => {
+      active = false;
+    };
+  }, [product.image_url]);
+
+  if (!imageUrl || error) {
     return (
       <div
         style={{
           height: 200,
           background: "#e8f3eb",
           display: "flex",
+          flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
-          fontSize: 45,
+          padding: 12,
+          textAlign: "center",
         }}
       >
-        📦
+        <span style={{ fontSize: 45 }}>
+          📦
+        </span>
+
+        <p
+          style={{
+            fontSize: 12,
+            color: "#991b1b",
+          }}
+        >
+          {error || "Loading photo..."}
+        </p>
       </div>
     );
   }
 
   return (
     <img
-      src={product.image_url || ""}
+      src={imageUrl}
       alt={product.product_name}
       loading="lazy"
       referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
+      onError={() =>
+        setError("Signed image could not open")
+      }
       style={{
         width: "100%",
         height: 200,
@@ -98,8 +221,6 @@ function ProductImage({
     />
   );
 }
-
-export default function Home() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
