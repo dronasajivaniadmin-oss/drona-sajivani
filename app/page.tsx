@@ -219,8 +219,10 @@ function ProductImage({
         display: "block",
       }}
     />
-  );
+    );
 }
+
+export default function Home() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
