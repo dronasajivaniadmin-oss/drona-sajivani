@@ -1132,4 +1132,67 @@ const outlineButton = {
   border: "1px solid #087544",
 };
 
-const discountBadge
+const discountBadge = {
+  position: "absolute" as const,
+  top: 10,
+  left: 10,
+  background: "#d4af37",
+  color: "#173b2b",
+  padding: "6px 9px",
+  borderRadius: 6,
+  fontSize: 12,
+  fontWeight: "bold" as const,
+};
+
+const noticeStyle = {
+  textAlign: "center" as const,
+  padding: 25,
+};
+
+const overlayStyle = {
+  position: "fixed" as const,
+  inset: 0,
+  background: "rgba(0,0,0,0.6)",
+  display: "flex",
+  justifyContent: "center",
+  alignItems: "center",
+  padding: 16,
+  zIndex: 1000,
+};
+
+const modalStyle = {
+  background: "white",
+  color: "#173b2b",
+  padding: 25,
+  borderRadius: 16,
+  width: "100%",
+  maxWidth: 500,
+  maxHeight: "85vh",
+  overflowY: "auto" as const,
+  position: "relative" as const,
+};
+
+const closeButton = {
+  position: "absolute" as const,
+  top: 12,
+  right: 12,
+  border: "none",
+  background: "#e8f3eb",
+  color: "#173b2b",
+  borderRadius: 8,
+  padding: 10,
+  cursor: "pointer",
+  zIndex: 2,
+};
+
+function modeButton(active: boolean) {
+  return {
+    background: active ? "#d4af37" : "white",
+    color: "#173b2b",
+    padding: "14px 22px",
+    border: "none",
+    borderRadius: 10,
+    fontWeight: "bold" as const,
+    cursor: "pointer",
+  };
+}
