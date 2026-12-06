@@ -435,18 +435,53 @@ export default function Home() {
     );
   }
 
-  function buyNow(product: Product) {
+  function openCheckout(ids: string[]) {
+  if (ids.length === 0) {
     alert(
-      `${product.product_name}\n` +
-        `${money(
-          product.retail_price,
-          product.currency
-        )}\n\n` +
-        t(
-          "Online checkout is not active yet.",
-          "ऑनलाइन चेकआउट अभी शुरू नहीं हुआ है।"
-        )
+      t(
+        "Your cart is empty.",
+        "आपका कार्ट खाली है।"
+      )
     );
+    return;
+  }
+
+  try {
+    sessionStorage.setItem(
+      "drona_checkout_cart",
+      JSON.stringify(ids)
+    );
+
+    sessionStorage.setItem(
+      "drona_checkout_language",
+      language
+    );
+
+    window.location.href = "/checkout";
+  } catch {
+    alert(
+      t(
+        "Unable to open checkout.",
+        "चेकआउट खोलने में समस्या आई।"
+      )
+    );
+  }
+  }
+  function buyNow(product: Product) {
+  if (
+    product.retail_price === null ||
+    Number(product.stock || 0) < 1
+  ) {
+    alert(
+      t(
+        "Product unavailable.",
+        "प्रोडक्ट उपलब्ध नहीं है।"
+      )
+    );
+    return;
+  }
+
+  openCheckout([String(product.id)]);
   }
 
   function requestQuote(product: Product) {
@@ -1173,18 +1208,11 @@ export default function Home() {
                 )}
 
                 <button
-                  style={greenButton}
-                  onClick={() =>
-                    alert(
-                      t(
-                        "Checkout is coming soon.",
-                        "चेकआउट जल्द शुरू होगा।"
-                      )
-                    )
-                  }
-                >
-                  {t("Checkout", "चेकआउट")}
-                </button>
+  style={greenButton}
+  onClick={() => openCheckout(cart)}
+>
+  {t("Checkout", "चेकआउट")}
+</button>
               </>
             )}
           </div>
