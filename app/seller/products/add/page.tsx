@@ -570,4 +570,120 @@ export default function AddProduct() {
             <select
               name="category"
               required
-              style={input
+                           style={inputStyle}
+            >
+              <option value="">
+                {t("Select Category", "श्रेणी चुनें")}
+              </option>
+
+              {categories.map((category) => (
+                <option key={category} value={category}>
+                  {category}
+                </option>
+              ))}
+            </select>
+
+            <label>{t("Brand", "ब्रांड का नाम")}</label>
+            <input name="brand" required style={inputStyle} />
+
+            <label>{t("Product Photo", "प्रोडक्ट की फोटो")}</label>
+            <input
+              name="photo"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              required
+              style={inputStyle}
+            />
+
+            <p>JPG, PNG, WEBP — Max 5 MB</p>
+
+            <label>{t("Description", "उत्पाद का विवरण")}</label>
+            <textarea
+              name="description"
+              rows={4}
+              required
+              style={inputStyle}
+            />
+
+            {prices.map((price) => (
+              <div key={price.name}>
+                <label>{price.label}</label>
+                <input
+                  name={price.name}
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  required
+                  style={inputStyle}
+                />
+              </div>
+            ))}
+
+            <label>{t("Minimum Order Quantity", "न्यूनतम ऑर्डर मात्रा")}</label>
+            <input
+              name="moq"
+              type="number"
+              min="1"
+              step="1"
+              required
+              style={inputStyle}
+            />
+
+            <label>{t("Available Stock", "उपलब्ध स्टॉक")}</label>
+            <input
+              name="stock"
+              type="number"
+              min="0"
+              step="1"
+              required
+              style={inputStyle}
+            />
+
+            <label>{t("GST Rate", "जीएसटी दर")} (%)</label>
+            <input
+              name="gst"
+              type="number"
+              min="0"
+              max="100"
+              step="0.01"
+              required
+              style={inputStyle}
+            />
+
+            <button
+              type="submit"
+              disabled={loading}
+              style={{ ...buttonStyle, width: "100%" }}
+            >
+              {loading
+                ? t("Saving...", "सेव हो रहा है...")
+                : t("Submit Product", "प्रोडक्ट जमा करें")}
+            </button>
+
+          </fieldset>
+        </form>
+
+        {message && (
+          <p
+            role="status"
+            style={{
+              padding: 15,
+              borderRadius: 8,
+              background: success ? "#dcfce7" : "#fee2e2",
+              color: success ? "#166534" : "#991b1b",
+            }}
+          >
+            {message}
+          </p>
+        )}
+
+        <br />
+
+        <Link href="/seller/dashboard">
+          {t("Back to Dashboard", "डैशबोर्ड पर वापस जाएं")}
+        </Link>
+
+      </div>
+    </main>
+  );
+}
