@@ -1,8 +1,39 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
+
+type Product = {
+  id: string | number;
+  product_name: string;
+  retail_price: number | null;
+  stock: number | null;
+  currency: string | null;
+  status: string;
+};
+
+type CartItem = Product & {
+  quantity: number;
+};
+
+function money(amount: number, currency = "INR") {
+  try {
+    return new Intl.NumberFormat("en-IN", {
+      style: "currency",
+      currency,
+      maximumFractionDigits: 2,
+    }).format(amount);
+  } catch {
+    return `${currency} ${amount}`;
+  }
+}
 
 export default function Checkout() {
+  const [language, setLanguage] = useState<"EN" | "HI">("EN");
+  const [items, setItems] = useState<CartItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
   const [name, setName] = useState("");
   const [mobile, setMobile] = useState("");
   const [email, setEmail] = useState("");
@@ -13,8 +44,195 @@ export default function Checkout() {
   const [payment, setPayment] = useState("UPI");
   const [review, setReview] = useState(false);
 
+  const hindi = language === "HI";
+
+  const t = (en: string, hi: string) =>
+    hindi ? hi : en;
+
   const green = "#087b42";
   const gold = "#d4a62c";
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadCart() {
+      setLoading(true);
+      setError("");
+
+      try {
+        const savedLanguage = sessionStorage.getItem(
+          "drona_checkout_language"
+        );
+
+        setLanguage(
+          savedLanguage === "HI" ? "HI" : "EN"
+        );
+
+        const savedCart = sessionStorage.getItem(
+          "drona_checkout_cart"
+        );
+
+        if (!savedCart) {
+          setItems([]);
+          return;
+        }
+
+        const parsed: unknown = JSON.parse(savedCart);
+
+        if (
+          !Array.isArray(parsed) ||
+          !parsed.every(
+            (id) => typeof id === "string"
+          )
+        ) {
+          throw new Error("Invalid shopping cart.");
+        }
+
+        const ids: string[] = parsed;
+
+        if (ids.length === 0) {
+          setItems([]);
+          return;
+        }
+
+        const url =
+          process.env.NEXT_PUBLIC_SUPABASE_URL;
+
+        const key =
+          process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+
+        if (!url || !key) {
+          throw new Error(
+            "Supabase configuration is missing."
+          );
+        }
+
+        const baseUrl = url
+          .replace(/\/+$/, "")
+          .replace(/\/rest\/v1$/, "");
+
+        const uniqueIds = Array.from(new Set(ids));
+
+        const filter = uniqueIds
+          .map((id) => JSON.stringify(id))
+          .join(",");
+
+        const endpoint =
+          `${baseUrl}/rest/v1/products` +
+          `?select=id,product_name,retail_price,stock,currency,status` +
+          `&status=eq.approved` +
+          `&id=in.(${encodeURIComponent(filter)})`;
+
+        const headers: Record<string, string> = {
+          apikey: key,
+          Accept: "application/json",
+        };
+
+        if (key.startsWith("eyJ")) {
+          headers.Authorization = `Bearer ${key}`;
+        }
+
+        const response = await fetch(endpoint, {
+          method: "GET",
+          headers,
+          cache: "no-store",
+          signal: controller.signal,
+        });
+
+        if (!response.ok) {
+          throw new Error(
+            `Cart loading failed (${response.status}).`
+          );
+        }
+
+        const products: Product[] =
+          await response.json();
+
+        if (!Array.isArray(products)) {
+          throw new Error("Invalid product data.");
+        }
+
+        const cartItems = uniqueIds.map((id) => {
+          const product = products.find(
+            (p) => String(p.id) === id
+          );
+
+          if (!product) {
+            throw new Error(
+              "A product is no longer available."
+            );
+          }
+
+          const quantity = ids.filter(
+            (item) => item === id
+          ).length;
+
+          if (
+            product.retail_price === null ||
+            !Number.isFinite(
+              Number(product.retail_price)
+            ) ||
+            Number(product.retail_price) < 0
+          ) {
+            throw new Error(
+              `${product.product_name}: Price unavailable.`
+            );
+          }
+
+          if (
+            quantity > Number(product.stock || 0)
+          ) {
+            throw new Error(
+              `${product.product_name}: Insufficient stock.`
+            );
+          }
+
+          return {
+            ...product,
+            quantity,
+          };
+        });
+
+        setItems(cartItems);
+      } catch (err) {
+        if (controller.signal.aborted) return;
+
+        setItems([]);
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Unable to load shopping cart."
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    }
+
+    loadCart();
+
+    return () => controller.abort();
+  }, []);
+
+  const totalQuantity = items.reduce(
+    (total, item) => total + item.quantity,
+    0
+  );
+
+  const totals = items.reduce<
+    Record<string, number>
+  >((result, item) => {
+    const currency = item.currency || "INR";
+
+    result[currency] =
+      (result[currency] || 0) +
+      Number(item.retail_price || 0) *
+        item.quantity;
+
+    return result;
+  }, {});
 
   const inputStyle = {
     width: "100%",
@@ -38,20 +256,175 @@ export default function Checkout() {
     cursor: "pointer",
   };
 
-  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+  function handleSubmit(
+    e: FormEvent<HTMLFormElement>
+  ) {
     e.preventDefault();
 
-    if (!/^[0-9]{10}$/.test(mobile)) {
-      alert("Enter a valid 10-digit Indian mobile number.");
+    if (loading || error || items.length === 0) {
+      alert(
+        t(
+          "Shopping cart is unavailable.",
+          "शॉपिंग कार्ट उपलब्ध नहीं है।"
+        )
+      );
       return;
     }
 
-    if (!/^[0-9]{6}$/.test(pincode)) {
-      alert("Enter a valid 6-digit Indian PIN code.");
+    if (
+      !name.trim() ||
+      !address.trim() ||
+      !city.trim() ||
+      !state.trim()
+    ) {
+      alert(
+        t(
+          "Please complete all required details.",
+          "कृपया सभी आवश्यक जानकारी भरें।"
+        )
+      );
+      return;
+    }
+
+    if (!/^[0-9]{10}$/.test(mobile)) {
+      alert(
+        t(
+          "Enter a valid 10-digit Indian mobile number.",
+          "सही 10 अंकों का मोबाइल नंबर भरें।"
+        )
+      );
+      return;
+    }
+
+    if (!/^[1-9][0-9]{5}$/.test(pincode)) {
+      alert(
+        t(
+          "Enter a valid 6-digit Indian PIN code.",
+          "सही 6 अंकों का पिन कोड भरें।"
+        )
+      );
       return;
     }
 
     setReview(true);
+  }
+
+  function renderOrderSummary() {
+    return (
+      <div
+        style={{
+          background: "#fff8e5",
+          border: `1px solid ${gold}`,
+          borderRadius: 10,
+          padding: 15,
+          marginBottom: 20,
+        }}
+      >
+        <h3>
+          📦 {t("Order Summary", "ऑर्डर का विवरण")}
+        </h3>
+
+        {loading && (
+          <p>
+            {t(
+              "Loading shopping cart...",
+              "शॉपिंग कार्ट लोड हो रहा है..."
+            )}
+          </p>
+        )}
+
+        {error && (
+          <p style={{ color: "#b91c1c" }}>
+            {error}
+          </p>
+        )}
+
+        {!loading &&
+          !error &&
+          items.length === 0 && (
+            <p>
+              {t(
+                "Your cart is empty.",
+                "आपका कार्ट खाली है।"
+              )}
+            </p>
+          )}
+
+        {items.map((item) => (
+          <div
+            key={item.id}
+            style={{
+              borderBottom: "1px solid #ddd",
+              padding: "12px 0",
+            }}
+          >
+            <strong>{item.product_name}</strong>
+
+            <p>
+              {t("Unit Price", "प्रति यूनिट कीमत")}:{" "}
+              {money(
+                Number(item.retail_price || 0),
+                item.currency || "INR"
+              )}
+            </p>
+
+            <p>
+              {t("Quantity", "मात्रा")}:{" "}
+              {item.quantity}
+            </p>
+
+            <p>
+              {t("Available Stock", "उपलब्ध स्टॉक")}:{" "}
+              {item.stock || 0}
+            </p>
+
+            <strong style={{ color: green }}>
+              {t("Subtotal", "कुल कीमत")}:{" "}
+              {money(
+                Number(item.retail_price || 0) *
+                  item.quantity,
+                item.currency || "INR"
+              )}
+            </strong>
+          </div>
+        ))}
+
+        {items.length > 0 && (
+          <>
+            <p>
+              {t("Total Quantity", "कुल मात्रा")}:{" "}
+              {totalQuantity}
+            </p>
+
+            {Object.entries(totals).map(
+              ([currency, total]) => (
+                <h2
+                  key={currency}
+                  style={{ color: green }}
+                >
+                  {t("Product Total", "प्रोडक्ट की कुल राशि")}:{" "}
+                  {money(total, currency)}
+                </h2>
+              )
+            )}
+
+            <p style={{ fontSize: 13 }}>
+              {t(
+                "Shipping and tax adjustments are not calculated in this demo.",
+                "इस डेमो में डिलीवरी शुल्क और टैक्स का समायोजन नहीं किया गया है।"
+              )}
+            </p>
+          </>
+        )}
+
+        <p style={{ fontSize: 13 }}>
+          {t(
+            "No payment will be collected.",
+            "कोई भुगतान नहीं लिया जाएगा।"
+          )}
+        </p>
+      </div>
+    );
   }
 
   return (
@@ -90,172 +463,33 @@ export default function Checkout() {
           DRONA SAJIVANI
         </h1>
 
-        <p>Secure Guest Checkout Demo</p>
+        <p>
+          {t(
+            "Guest Checkout Demo",
+            "गेस्ट चेकआउट डेमो"
+          )}
+        </p>
+
+        <button
+          onClick={() =>
+            setLanguage(hindi ? "EN" : "HI")
+          }
+          style={{
+            background: gold,
+            color: "#173b27",
+            border: "none",
+            padding: "10px 18px",
+            borderRadius: 8,
+            fontWeight: "bold",
+            cursor: "pointer",
+          }}
+        >
+          {hindi ? "English" : "हिन्दी"}
+        </button>
       </header>
 
       <section
         style={{
           maxWidth: 600,
           margin: "20px auto",
-          padding: 20,
-          background: "white",
-          borderRadius: 15,
-        }}
-      >
-        <a href="/" style={{ color: green }}>
-          ← Continue Shopping
-        </a>
-
-        <h2>🛒 Guest Checkout</h2>
-
-        <p>
-          No account required. This is a demo.
-          No real order or payment will be processed.
-        </p>
-
-        {!review ? (
-          <form onSubmit={handleSubmit}>
-            <h3>👤 Customer Details</h3>
-
-            <input
-              style={inputStyle}
-              placeholder="Full Name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-            />
-
-            <input
-              style={inputStyle}
-              type="tel"
-              placeholder="Mobile Number"
-              value={mobile}
-              onChange={(e) => setMobile(e.target.value)}
-              required
-            />
-
-            <input
-              style={inputStyle}
-              type="email"
-              placeholder="Email (Optional)"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-
-            <h3>🏠 Delivery Address</h3>
-
-            <textarea
-              style={inputStyle}
-              placeholder="House No., Street, Area"
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              required
-              rows={3}
-            />
-
-            <input
-              style={inputStyle}
-              placeholder="City"
-              value={city}
-              onChange={(e) => setCity(e.target.value)}
-              required
-            />
-
-            <input
-              style={inputStyle}
-              placeholder="State"
-              value={state}
-              onChange={(e) => setState(e.target.value)}
-              required
-            />
-
-            <input
-              style={inputStyle}
-              placeholder="6-Digit PIN Code"
-              value={pincode}
-              onChange={(e) => setPincode(e.target.value)}
-              required
-            />
-
-            <h3>💳 Payment Method</h3>
-
-            <select
-              style={inputStyle}
-              value={payment}
-              onChange={(e) => setPayment(e.target.value)}
-            >
-              <option value="UPI">UPI</option>
-              <option value="Card">
-                Debit / Credit Card
-              </option>
-              <option value="Net Banking">
-                Net Banking
-              </option>
-              <option value="COD">
-                Cash on Delivery
-              </option>
-              <option value="International">
-                International Payment
-              </option>
-            </select>
-
-            <div
-              style={{
-                background: "#fff8e5",
-                border: `1px solid ${gold}`,
-                borderRadius: 10,
-                padding: 15,
-                marginBottom: 20,
-              }}
-            >
-              <h3>📦 Order Summary</h3>
-              <p>
-                Cart integration is coming next.
-              </p>
-              <p>
-                No payment will be collected.
-              </p>
-            </div>
-
-            <button type="submit" style={buttonStyle}>
-              Review Details
-            </button>
-          </form>
-        ) : (
-          <div>
-            <h3>✅ Review Your Details</h3>
-
-            <p><strong>Name:</strong> {name}</p>
-            <p><strong>Mobile:</strong> {mobile}</p>
-            <p><strong>Email:</strong> {email || "Not provided"}</p>
-            <p><strong>Address:</strong> {address}</p>
-            <p><strong>City:</strong> {city}</p>
-            <p><strong>State:</strong> {state}</p>
-            <p><strong>PIN:</strong> {pincode}</p>
-            <p><strong>Payment:</strong> {payment}</p>
-
-            <div
-              style={{
-                background: "#fff8e5",
-                padding: 15,
-                borderRadius: 10,
-                marginBottom: 20,
-              }}
-            >
-              This is a checkout preview only.
-              No order has been placed.
-            </div>
-
-            <button
-              type="button"
-              style={buttonStyle}
-              onClick={() => setReview(false)}
-            >
-              Edit Details
-            </button>
-          </div>
-        )}
-      </section>
-    </main>
-  );
-}
+          padding: 20
