@@ -381,11 +381,25 @@ export default function Home() {
     });
   }, [products, search, category, brandFilter]);
 
-  const cartProducts = cart
-    .map((id) =>
-      products.find((p) => String(p.id) === id)
-    )
-    .filter((p): p is Product => Boolean(p));
+  const cartProducts = Array.from(new Set(cart))
+  .map((id) => {
+    const product = products.find(
+      (p) => String(p.id) === id
+    );
+
+    if (!product) return null;
+
+    return {
+      ...product,
+      quantity: cart.filter(
+        (item) => item === id
+      ).length,
+    };
+  })
+  .filter(
+    (p): p is Product & { quantity: number } =>
+      p !== null
+  );
 
   const cartTotals = cartProducts.reduce<
     Record<string, number>
@@ -394,7 +408,8 @@ export default function Home() {
 
     totals[currency] =
       (totals[currency] || 0) +
-      Number(product.retail_price || 0);
+      Number(product.retail_price || 0) *
+product.quantity;
 
     return totals;
   }, {});
@@ -435,6 +450,44 @@ export default function Home() {
     );
   }
 
+  function increaseQuantity(product: Product) {
+  const id = String(product.id);
+
+  setCart((previous) => {
+    const quantity = previous.filter(
+      (item) => item === id
+    ).length;
+
+    if (
+      product.retail_price === null ||
+      quantity >= Number(product.stock || 0)
+    ) {
+      return previous;
+    }
+
+    return [...previous, id];
+  });
+}
+
+function decreaseQuantity(product: Product) {
+  const id = String(product.id);
+
+  setCart((previous) => {
+    const index = previous.lastIndexOf(id);
+
+    return previous.filter(
+      (_, i) => i !== index
+    );
+  });
+}
+
+function removeProduct(product: Product) {
+  const id = String(product.id);
+
+  setCart((previous) =>
+    previous.filter((item) => item !== id)
+  );
+}
   function openCheckout(ids: string[]) {
   if (ids.length === 0) {
     alert(
@@ -1151,61 +1204,105 @@ export default function Home() {
               </p>
             ) : (
               <>
-                {cartProducts.map((product, index) => (
-                  <div
-                    key={`${product.id}-${index}`}
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      gap: 10,
-                      borderBottom: "1px solid #ddd",
-                      padding: "12px 0",
-                    }}
-                  >
-                    <div>
-                      <strong>
-                        {product.product_name}
-                      </strong>
+                {cartProducts.map((product) => (
+  <div
+    key={product.id}
+    style={{
+      borderBottom: "1px solid #ddd",
+      padding: "15px 0",
+    }}
+  >
+    <strong>
+      {product.product_name}
+    </strong>
 
-                      <p>
-                        {money(
-                          product.retail_price,
-                          product.currency
-                        )}
-                      </p>
-                    </div>
+    <p>
+      {t("Unit Price", "प्रति यूनिट कीमत")}:{" "}
+      {money(
+        product.retail_price,
+        product.currency
+      )}
+    </p>
 
-                    <button
-                      style={{
-                        background: "#fee2e2",
-                        color: "#991b1b",
-                        border: "none",
-                        borderRadius: 8,
-                        padding: 10,
-                        cursor: "pointer",
-                      }}
-                      onClick={() =>
-                        setCart((previous) =>
-                          previous.filter(
-                            (_, i) => i !== index
-                          )
-                        )
-                      }
-                    >
-                      {t("Remove", "हटाएँ")}
-                    </button>
-                  </div>
-                ))}
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 12,
+        margin: "12px 0",
+      }}
+    >
+      <button
+        style={headerButton}
+        onClick={() =>
+          decreaseQuantity(product)
+        }
+      >
+        −
+      </button>
 
-                {Object.entries(cartTotals).map(
-                  ([currency, total]) => (
-                    <h3 key={currency}>
-                      {t("Total", "कुल राशि")}:{" "}
-                      {money(total, currency)}
-                    </h3>
-                  )
-                )}
+      <strong>
+        {product.quantity}
+      </strong>
+
+      <button
+        style={{
+          ...headerButton,
+          opacity:
+            product.quantity >=
+            Number(product.stock || 0)
+              ? 0.5
+              : 1,
+        }}
+        disabled={
+          product.quantity >=
+          Number(product.stock || 0)
+        }
+        onClick={() =>
+          increaseQuantity(product)
+        }
+      >
+        +
+      </button>
+
+      <button
+        style={{
+          background: "#fee2e2",
+          color: "#991b1b",
+          border: "none",
+          borderRadius: 8,
+          padding: 10,
+          cursor: "pointer",
+        }}
+        onClick={() =>
+          removeProduct(product)
+        }
+      >
+        {t("Remove", "हटाएँ")}
+      </button>
+    </div>
+
+    <strong
+      style={{ color: "#087544" }}
+    >
+      {t("Subtotal", "कुल कीमत")}:{" "}
+      {money(
+        Number(product.retail_price || 0) *
+          product.quantity,
+        product.currency
+      )}
+        </strong>
+  </div>
+))}
+
+{Object.entries(cartTotals).map(
+  ([currency, total]) => (
+    <h3 key={currency}>
+      {t("Total", "कुल राशि")}:{" "}
+      {money(total, currency)}
+    </h3>
+  )
+)}
 
                 <button
   style={greenButton}
