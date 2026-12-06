@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, useRef, type FormEvent } from "react";
 import Link from "next/link";
 
 type Product = {
@@ -43,6 +43,13 @@ export default function Checkout() {
   const [pincode, setPincode] = useState("");
   const [payment, setPayment] = useState("UPI");
   const [review, setReview] = useState(false);
+  const [placingOrder, setPlacingOrder] = useState(false);
+const [orderError, setOrderError] = useState("");
+const [orderNumber, setOrderNumber] = useState("");
+const [orderTotal, setOrderTotal] = useState(0);
+
+const orderRequestId = useRef("");
+const orderLock = useRef(false);
 
   const hindi = language === "HI";
 
@@ -309,6 +316,112 @@ export default function Checkout() {
     setReview(true);
   }
 
+  async function placeOrder() {
+  if (orderLock.current || orderNumber) return;
+
+  setOrderError("");
+
+  if (payment !== "COD") {
+    setOrderError(
+      t(
+        "Only Cash on Delivery is supported.",
+        "अभी केवल डिलीवरी पर भुगतान उपलब्ध है।"
+      )
+    );
+    return;
+  }
+
+  if (loading || error || items.length === 0) {
+    return;
+  }
+
+  if (
+    items.some(
+      (item) => (item.currency || "INR") !== "INR"
+    )
+  ) {
+    setOrderError(
+      t(
+        "Only INR orders are supported.",
+        "अभी केवल भारतीय रुपये में ऑर्डर उपलब्ध हैं।"
+      )
+    );
+    return;
+  }
+
+  orderLock.current = true;
+  setPlacingOrder(true);
+
+  try {
+    if (!orderRequestId.current) {
+  const savedId = sessionStorage.getItem(
+    "drona_order_request_id"
+  );
+
+  orderRequestId.current =
+    savedId || crypto.randomUUID();
+
+  sessionStorage.setItem(
+    "drona_order_request_id",
+    orderRequestId.current
+  );
+}
+
+    const response = await fetch("/api/orders", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        idempotency_key: orderRequestId.current,
+        payment_method: "COD",
+        customer: {
+          name,
+          mobile,
+          email,
+          address,
+          city,
+          state,
+          pincode,
+        },
+        items: items.map((item) => ({
+          product_id: String(item.id),
+          quantity: item.quantity,
+        })),
+      }),
+    });
+
+    const result = await response.json();
+
+    if (
+      !response.ok ||
+      !result.success ||
+      !result.order_number
+    ) {
+      throw new Error(
+        result.error || "Unable to place order."
+      );
+    }
+
+      setOrderNumber(String(result.order_number));
+setOrderTotal(Number(result.total_amount));
+
+sessionStorage.removeItem("drona_checkout_cart");
+sessionStorage.removeItem("drona_order_request_id");
+
+setItems([]);
+
+  } catch (err) {
+    setOrderError(
+      err instanceof Error
+        ? err.message
+        : "Unable to place order."
+    );
+  } finally {
+    orderLock.current = false;
+    setPlacingOrder(false);
+  }
+  }
   function renderOrderSummary() {
     return (
       <div
@@ -515,7 +628,69 @@ export default function Checkout() {
           )}
         </p>
 
-        {!review ? (
+        {orderNumber ? (
+  <div
+    style={{
+      background: "#e8f5e9",
+      border: `2px solid ${green}`,
+      borderRadius: 15,
+      padding: 25,
+      textAlign: "center",
+      marginTop: 20,
+    }}
+  >
+    <div style={{ fontSize: 50 }}>✅</div>
+
+    <h2 style={{ color: green }}>
+      {t(
+        "Order Placed Successfully!",
+        "ऑर्डर सफलतापूर्वक दर्ज हो गया!"
+      )}
+    </h2>
+
+    <p>
+      {t(
+        "Thank you for shopping with DRONA SAJIVANI.",
+        "DRONA SAJIVANI से खरीदारी करने के लिए धन्यवाद।"
+      )}
+    </p>
+
+    <h3>
+      {t("Order Number", "ऑर्डर नंबर")}: #{orderNumber}
+    </h3>
+
+    <h2 style={{ color: green }}>
+      {money(orderTotal, "INR")}
+    </h2>
+
+    <p>
+      {t(
+        "Payment Method: Cash on Delivery",
+        "भुगतान: डिलीवरी पर भुगतान"
+      )}
+    </p>
+
+    <p>
+      {t(
+        "Order Status: Pending Confirmation",
+        "ऑर्डर की स्थिति: पुष्टि का इंतजार"
+      )}
+    </p>
+
+    <Link
+      href="/"
+      style={{
+        ...buttonStyle,
+        display: "block",
+        boxSizing: "border-box",
+        textDecoration: "none",
+        marginTop: 20,
+      }}
+    >
+      {t("Continue Shopping", "खरीदारी जारी रखें")}
+    </Link>
+  </div>
+) : !review ? (
           <form onSubmit={handleSubmit}>
             {renderOrderSummary()}
 
@@ -649,18 +824,62 @@ export default function Checkout() {
               }}
             >
               {t(
-                "This is an order preview only. No real order has been placed.",
-                "यह केवल ऑर्डर का पूर्वावलोकन है। कोई वास्तविक ऑर्डर नहीं किया गया है।"
+                "Please verify your order details. Online payments are not available yet. COD ordering is currently under testing.",
+"कृपया अपने ऑर्डर की जानकारी जांच लें। ऑनलाइन भुगतान अभी उपलब्ध नहीं है। COD ऑर्डर की टेस्टिंग जारी है।"
               )}
             </div>
 
-            <button
-              type="button"
-              style={buttonStyle}
-              onClick={() => setReview(false)}
-            >
-              {t("Edit Details", "जानकारी बदलें")}
-            </button>
+            {orderError && (
+  <p style={{ color: "#b91c1c", fontWeight: "bold" }}>
+    {orderError}
+  </p>
+)}
+
+<button
+  type="button"
+  onClick={placeOrder}
+  disabled={
+    placingOrder ||
+    payment !== "COD" ||
+    !!orderNumber ||
+    items.length === 0
+  }
+  style={{
+    ...buttonStyle,
+    marginBottom: 12,
+    opacity:
+      placingOrder ||
+      payment !== "COD" ||
+      !!orderNumber ||
+      items.length === 0
+        ? 0.5
+        : 1,
+  }}
+>
+  {placingOrder
+    ? t("Placing Order...", "ऑर्डर भेजा जा रहा है...")
+    : t("Place Order", "ऑर्डर करें")}
+</button>
+
+<button
+  type="button"
+  disabled={
+    placingOrder ||
+    !!orderNumber ||
+    !!orderRequestId.current
+  }
+  style={{
+    ...buttonStyle,
+    background: gold,
+    color: "#173b27",
+  }}
+  onClick={() => {
+    setOrderError("");
+    setReview(false);
+  }}
+>
+  {t("Edit Details", "जानकारी बदलें")}
+</button>
           </div>
         )}
       </section>
