@@ -492,4 +492,178 @@ export default function Checkout() {
         style={{
           maxWidth: 600,
           margin: "20px auto",
-          padding: 20
+          padding: 20,
+                    background: "white",
+          borderRadius: 15,
+        }}
+      >
+        <Link href="/" style={{ color: green }}>
+          {t(
+            "← Continue Shopping",
+            "← खरीदारी जारी रखें"
+          )}
+        </Link>
+
+        <h2>
+          🛒 {t("Guest Checkout", "गेस्ट चेकआउट")}
+        </h2>
+
+        <p>
+          {t(
+            "No account required. This is a demo. No real order or payment will be processed.",
+            "अकाउंट जरूरी नहीं है। यह डेमो है। कोई वास्तविक ऑर्डर या भुगतान नहीं होगा।"
+          )}
+        </p>
+
+        {!review ? (
+          <form onSubmit={handleSubmit}>
+            {renderOrderSummary()}
+
+            <h3>
+              👤 {t("Customer Details", "ग्राहक की जानकारी")}
+            </h3>
+
+            <input
+              style={inputStyle}
+              placeholder={t("Full Name", "पूरा नाम")}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+            />
+
+            <input
+              style={inputStyle}
+              type="tel"
+              inputMode="numeric"
+              maxLength={10}
+              placeholder={t("Mobile Number", "मोबाइल नंबर")}
+              value={mobile}
+              onChange={(e) => setMobile(e.target.value)}
+              required
+            />
+
+            <input
+              style={inputStyle}
+              type="email"
+              placeholder={t("Email (Optional)", "ईमेल (वैकल्पिक)")}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+
+            <h3>
+              🏠 {t("Delivery Address", "डिलीवरी का पता")}
+            </h3>
+
+            <textarea
+              style={inputStyle}
+              placeholder={t("House No., Street, Area", "मकान नंबर, गली, क्षेत्र")}
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              required
+              rows={3}
+            />
+
+            <input
+              style={inputStyle}
+              placeholder={t("City", "शहर")}
+              value={city}
+              onChange={(e) => setCity(e.target.value)}
+              required
+            />
+
+            <input
+              style={inputStyle}
+              placeholder={t("State", "राज्य")}
+              value={state}
+              onChange={(e) => setState(e.target.value)}
+              required
+            />
+
+            <input
+              style={inputStyle}
+              inputMode="numeric"
+              maxLength={6}
+              placeholder={t("6-Digit PIN Code", "6 अंकों का पिन कोड")}
+              value={pincode}
+              onChange={(e) => setPincode(e.target.value)}
+              required
+            />
+
+            <h3>
+              💳 {t("Payment Method", "भुगतान का तरीका")}
+            </h3>
+
+            <select
+              style={inputStyle}
+              value={payment}
+              onChange={(e) => setPayment(e.target.value)}
+            >
+              <option value="UPI">UPI</option>
+              <option value="Card">Debit / Credit Card</option>
+              <option value="Net Banking">Net Banking</option>
+              <option value="COD">
+                {t("Cash on Delivery", "डिलीवरी पर भुगतान")}
+              </option>
+              <option value="International">
+                {t("International Payment", "अंतरराष्ट्रीय भुगतान")}
+              </option>
+            </select>
+
+            <button
+              type="submit"
+              disabled={loading || !!error || items.length === 0}
+              style={{
+                ...buttonStyle,
+                opacity:
+                  loading || !!error || items.length === 0
+                    ? 0.5
+                    : 1,
+              }}
+            >
+              {t("Review Order", "ऑर्डर की समीक्षा करें")}
+            </button>
+          </form>
+        ) : (
+          <div>
+            <h3>
+              ✅ {t("Review Your Order", "अपने ऑर्डर की समीक्षा करें")}
+            </h3>
+
+            {renderOrderSummary()}
+
+            <p><strong>{t("Name", "नाम")}:</strong> {name}</p>
+            <p><strong>{t("Mobile", "मोबाइल")}:</strong> {mobile}</p>
+            <p><strong>Email:</strong> {email || "—"}</p>
+            <p><strong>{t("Address", "पता")}:</strong> {address}</p>
+            <p><strong>{t("City", "शहर")}:</strong> {city}</p>
+            <p><strong>{t("State", "राज्य")}:</strong> {state}</p>
+            <p><strong>PIN:</strong> {pincode}</p>
+            <p><strong>{t("Payment", "भुगतान")}:</strong> {payment}</p>
+
+            <div
+              style={{
+                background: "#fff8e5",
+                padding: 15,
+                borderRadius: 10,
+                marginBottom: 20,
+              }}
+            >
+              {t(
+                "This is an order preview only. No real order has been placed.",
+                "यह केवल ऑर्डर का पूर्वावलोकन है। कोई वास्तविक ऑर्डर नहीं किया गया है।"
+              )}
+            </div>
+
+            <button
+              type="button"
+              style={buttonStyle}
+              onClick={() => setReview(false)}
+            >
+              {t("Edit Details", "जानकारी बदलें")}
+            </button>
+          </div>
+        )}
+      </section>
+    </main>
+  );
+            }
