@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createHash } from "node:crypto";
+import { isIP } from "node:net";
 
 export const runtime = "nodejs";
 
@@ -8,6 +9,26 @@ const uuidPattern =
 
 function fail(error: string, status = 400) {
   return NextResponse.json({ error }, { status });
+}
+
+function hash(value: string) {
+  return createHash("sha256")
+    .update(value)
+    .digest("hex");
+}
+
+function rateLimited() {
+  return NextResponse.json(
+    {
+      error: "Too many order requests. Please try again later.",
+    },
+    {
+      status: 429,
+      headers: {
+        "Retry-After": "600",
+      },
+    }
+  );
 }
 
 export async function POST(request: Request) {
@@ -21,6 +42,67 @@ export async function POST(request: Request) {
 
     if (!url || !key) {
       return fail("Server configuration is missing.", 500);
+    }
+
+    const baseUrl = url
+      .replace(/\/+$/, "")
+      .replace(/\/rest\/v1$/, "");
+
+    const headers: Record<string, string> = {
+      apikey: key,
+      "Content-Type": "application/json",
+    };
+
+    if (key.startsWith("eyJ")) {
+      headers.Authorization = `Bearer ${key}`;
+    }
+
+    async function checkRateLimit(
+      rateKey: string,
+      maxRequests: number
+    ): Promise<boolean> {
+      const response = await fetch(
+        `${baseUrl}/rest/v1/rpc/check_order_rate_limit`,
+        {
+          method: "POST",
+          headers,
+          cache: "no-store",
+          body: JSON.stringify({
+            p_rate_key: rateKey,
+            p_max_requests: maxRequests,
+            p_window_seconds: 600,
+          }),
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error("Rate limit service unavailable");
+      }
+
+      const result = await response.json();
+
+      if (typeof result !== "boolean") {
+        throw new Error("Invalid rate limit response");
+      }
+
+      return result;
+    }
+
+    const ip = (
+      request.headers.get("x-vercel-forwarded-for") || ""
+    ).split(",")[0].trim();
+
+    if (!isIP(ip)) {
+      return fail("Unable to verify request source.", 503);
+    }
+
+    const ipAllowed = await checkRateLimit(
+      `ip:${hash(ip)}`,
+      5
+    );
+
+    if (!ipAllowed) {
+      return rateLimited();
     }
 
     let body;
@@ -119,6 +201,15 @@ export async function POST(request: Request) {
       grouped.set(id, quantity);
     }
 
+    const mobileAllowed = await checkRateLimit(
+      `mobile:${hash(customer.mobile)}`,
+      3
+    );
+
+    if (!mobileAllowed) {
+      return rateLimited();
+    }
+
     const cleanCustomer = {
       name: customer.name.trim(),
       mobile: customer.mobile,
@@ -136,28 +227,13 @@ export async function POST(request: Request) {
         quantity,
       }));
 
-    const requestHash = createHash("sha256")
-      .update(
-        JSON.stringify({
-          customer: cleanCustomer,
-          items: cleanItems,
-          payment_method: "COD",
-        })
-      )
-      .digest("hex");
-
-    const baseUrl = url
-      .replace(/\/+$/, "")
-      .replace(/\/rest\/v1$/, "");
-
-    const headers: Record<string, string> = {
-      apikey: key,
-      "Content-Type": "application/json",
-    };
-
-    if (key.startsWith("eyJ")) {
-      headers.Authorization = `Bearer ${key}`;
-    }
+    const requestHash = hash(
+      JSON.stringify({
+        customer: cleanCustomer,
+        items: cleanItems,
+        payment_method: "COD",
+      })
+    );
 
     const response = await fetch(
       `${baseUrl}/rest/v1/rpc/create_cod_order_safe`,
@@ -197,6 +273,6 @@ export async function POST(request: Request) {
     });
 
   } catch {
-    return fail("Unable to process order.", 500);
+    return fail("Unable to process order.", 503);
   }
-  }
+        }
