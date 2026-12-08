@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "../../../lib/supabase";
@@ -38,6 +38,12 @@ type Order = {
   created_at: string;
 };
 
+type NextStatus =
+  | "confirmed"
+  | "shipped"
+  | "delivered"
+  | "cancelled";
+
 const statuses = [
   "all",
   "pending",
@@ -46,6 +52,9 @@ const statuses = [
   "delivered",
   "cancelled",
 ];
+
+const orderColumns =
+  "id,order_number,customer_name,mobile,email,address,city,state,pincode,country,currency,subtotal,shipping_charge,tax_amount,total_amount,payment_method,payment_status,status,created_at";
 
 function money(value: number, currency = "INR") {
   try {
@@ -68,14 +77,19 @@ export default function AdminOrders() {
   const [msg, setMsg] = useState("");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [loadingItems, setLoadingItems] = useState(false);
 
   const [selected, setSelected] =
     useState<string | null>(null);
 
+  const actionLock = useRef(false);
+  const itemRequest = useRef(0);
+
   const t = (en: string, hindi: string) =>
     hi ? hindi : en;
 
-    useEffect(() => {
+  useEffect(() => {
     let active = true;
 
     async function load() {
@@ -94,9 +108,7 @@ export default function AdminOrders() {
 
         const { data, error } = await db
           .from("orders")
-          .select(
-            "id,order_number,customer_name,mobile,email,address,city,state,pincode,country,currency,subtotal,shipping_charge,tax_amount,total_amount,payment_method,payment_status,status,created_at"
-          )
+          .select(orderColumns)
           .order("created_at", { ascending: false })
           .limit(100);
 
@@ -106,19 +118,9 @@ export default function AdminOrders() {
 
         setOrders((data || []) as Order[]);
         setReady(true);
-      } catch (err: unknown) {
+      } catch {
         if (active) {
-          const e = err as {
-            message?: string;
-            code?: string;
-          };
-
-          setMsg(
-            "Order error: " +
-            (e?.code || "UNKNOWN") +
-            " - " +
-            (e?.message || "Unknown error")
-          );
+          setMsg("Unable to load orders. Please refresh.");
         }
       }
     }
@@ -130,10 +132,123 @@ export default function AdminOrders() {
     };
   }, [router]);
 
+  async function refreshOrders() {
+    const db = createClient();
+
+    const { data, error } = await db
+      .from("orders")
+      .select(orderColumns)
+      .order("created_at", { ascending: false })
+      .limit(100);
+
+    if (error) throw error;
+
+    setOrders((data || []) as Order[]);
+  }
+
+  async function updateStatus(
+    order: Order,
+    newStatus: NextStatus
+  ) {
+    if (actionLock.current) return;
+
+    const allowed =
+      (order.status === "pending" &&
+        ["confirmed", "cancelled"].includes(newStatus)) ||
+      (order.status === "confirmed" &&
+        ["shipped", "cancelled"].includes(newStatus)) ||
+      (order.status === "shipped" &&
+        newStatus === "delivered");
+
+    if (!allowed) {
+      setMsg(
+        t(
+          "Invalid order status change.",
+          "ऑर्डर का स्टेटस बदलना संभव नहीं है।"
+        )
+      );
+      return;
+    }
+
+    const question =
+      newStatus === "cancelled"
+        ? t(
+            `Cancel Order #${order.order_number}? Stock will be restored.`,
+            `ऑर्डर #${order.order_number} रद्द करें? स्टॉक वापस जुड़ जाएगा।`
+          )
+        : t(
+            `Change Order #${order.order_number} to ${newStatus.toUpperCase()}?`,
+            `ऑर्डर #${order.order_number} का स्टेटस ${newStatus.toUpperCase()} करें?`
+          );
+
+    if (!window.confirm(question)) return;
+
+    actionLock.current = true;
+    setBusy(order.id);
+    setMsg("");
+
+    let updated = false;
+
+    try {
+      const db = createClient();
+
+      const { data, error } = await db.rpc(
+        "admin_update_order_status",
+        {
+          p_order_id: order.id,
+          p_new_status: newStatus,
+        }
+      );
+
+      if (error) throw error;
+
+      if (!data || data.success !== true) {
+        throw new Error("Order update failed");
+      }
+
+      updated = true;
+
+      setOrders(previous =>
+        previous.map(o =>
+          o.id === order.id
+            ? { ...o, status: data.status }
+            : o
+        )
+      );
+
+      await refreshOrders();
+
+      setMsg(
+        t(
+          `Order #${order.order_number}: ${data.status.toUpperCase()}`,
+          `ऑर्डर #${order.order_number}: ${data.status.toUpperCase()}`
+        )
+      );
+    } catch {
+      setMsg(
+        updated
+          ? t(
+              "Order updated. Please refresh the page.",
+              "ऑर्डर अपडेट हो गया है। पेज रिफ्रेश करें।"
+            )
+          : t(
+              "Unable to verify order update. Refresh before retrying.",
+              "ऑर्डर अपडेट की पुष्टि नहीं हुई। दोबारा प्रयास से पहले पेज रिफ्रेश करें।"
+            )
+      );
+    } finally {
+      actionLock.current = false;
+      setBusy(null);
+    }
+  }
+
   async function viewItems(id: string) {
+    const request = ++itemRequest.current;
+
     setSelected(id);
     setItems([]);
     setMsg("");
+    setLoadingItems(true);
 
     try {
       const db = createClient();
@@ -147,9 +262,22 @@ export default function AdminOrders() {
 
       if (error) throw error;
 
+      if (request !== itemRequest.current) return;
+
       setItems((data || []) as OrderItem[]);
     } catch {
-      setMsg("Unable to load order items.");
+      if (request === itemRequest.current) {
+        setMsg(
+          t(
+            "Unable to load order items.",
+            "प्रोडक्ट की जानकारी लोड नहीं हुई।"
+          )
+        );
+      }
+    } finally {
+      if (request === itemRequest.current) {
+        setLoadingItems(false);
+      }
     }
   }
 
@@ -175,6 +303,16 @@ export default function AdminOrders() {
     borderRadius: 8,
     margin: 4,
     cursor: "pointer",
+  };
+
+  const cancelBtn = {
+    ...btn,
+    background: "#dc2626",
+  };
+
+  const shipBtn = {
+    ...btn,
+    background: "#2563eb",
   };
 
   const card = {
@@ -297,9 +435,11 @@ export default function AdminOrders() {
           </h3>
 
           <p>{order.address}</p>
+
           <p>
             {order.city}, {order.state}
           </p>
+
           <p>
             {order.pincode}, {order.country}
           </p>
@@ -343,12 +483,88 @@ export default function AdminOrders() {
             </strong>
           </p>
 
+          {order.status === "pending" && (
+            <button
+              style={btn}
+              disabled={busy !== null}
+              onClick={() =>
+                updateStatus(order, "confirmed")
+              }
+            >
+              {t("Confirm Order", "ऑर्डर स्वीकार करें")}
+            </button>
+          )}
+
+          {order.status === "confirmed" && (
+            <button
+              style={shipBtn}
+              disabled={busy !== null}
+              onClick={() =>
+                updateStatus(order, "shipped")
+              }
+            >
+              {t("Ship Order", "ऑर्डर भेजें")}
+            </button>
+          )}
+
+          {order.status === "shipped" && (
+            <button
+              style={btn}
+              disabled={busy !== null}
+              onClick={() =>
+                updateStatus(order, "delivered")
+              }
+            >
+              {t("Mark Delivered", "डिलीवरी पूरी करें")}
+            </button>
+          )}
+
+          {["pending", "confirmed"].includes(
+            order.status
+          ) && (
+            <button
+              style={cancelBtn}
+              disabled={busy !== null}
+              onClick={() =>
+                updateStatus(order, "cancelled")
+              }
+            >
+              {t("Cancel Order", "ऑर्डर रद्द करें")}
+            </button>
+          )}
+
+          {busy === order.id && (
+            <p>
+              {t("Updating...", "अपडेट हो रहा है...")}
+            </p>
+          )}
+
+          {order.status === "cancelled" && (
+            <p style={{ color: "#dc2626" }}>
+              {t(
+                "Order Cancelled",
+                "ऑर्डर रद्द हो चुका है"
+              )}
+            </p>
+          )}
+
+          {order.status === "delivered" && (
+            <p style={{ color: "#15803d" }}>
+              {t(
+                "Order Delivered",
+                "ऑर्डर की डिलीवरी पूरी हो चुकी है"
+              )}
+            </p>
+          )}
+
           <button
             style={btn}
             onClick={() => {
               if (selected === order.id) {
+                itemRequest.current++;
                 setSelected(null);
                 setItems([]);
+                setLoadingItems(false);
               } else {
                 viewItems(order.id);
               }
@@ -368,6 +584,24 @@ export default function AdminOrders() {
                 marginTop: 12,
               }}
             >
+              {loadingItems && (
+                <p>
+                  {t(
+                    "Loading products...",
+                    "प्रोडक्ट लोड हो रहे हैं..."
+                  )}
+                </p>
+              )}
+
+              {!loadingItems && items.length === 0 && (
+                <p>
+                  {t(
+                    "No products to display.",
+                    "दिखाने के लिए कोई प्रोडक्ट नहीं है।"
+                  )}
+                </p>
+              )}
+
               {items
                 .filter(i => i.order_id === order.id)
                 .map(item => (
@@ -404,4 +638,4 @@ export default function AdminOrders() {
       <p>© DRONA SAJIVANI</p>
     </main>
   );
-  }
+        }
