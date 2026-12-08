@@ -155,6 +155,16 @@ export default function AddProduct() {
       const moq = Number(fd.get("moq"));
       const stock = Number(fd.get("stock"));
       const gst = Number(fd.get("gst"));
+      const hsn = text("hsnCode");
+
+if (hsn && !/^(?:[0-9]{4}|[0-9]{6}|[0-9]{8})$/.test(hsn)) {
+  throw new Error(
+    t(
+      "HSN code must contain 4, 6 or 8 digits.",
+      "HSN कोड 4, 6 या 8 अंकों का होना चाहिए।"
+    )
+  );
+}
 
       if (
         !text("productName") ||
@@ -261,6 +271,7 @@ export default function AddProduct() {
             moq: moq,
             stock: stock,
             gst_rate: gst,
+            hsn_code: hsn || null,
             currency: "INR",
             status: "pending",
           });
@@ -299,6 +310,16 @@ export default function AddProduct() {
       }
 
       console.error("Product submission failed", error);
+      if (
+  error instanceof Error &&
+  (
+    error.message === "HSN code must contain 4, 6 or 8 digits." ||
+    error.message === "HSN कोड 4, 6 या 8 अंकों का होना चाहिए।"
+  )
+) {
+  setMessage(error.message);
+  return;
+      }
 
       setMessage(
         t(
@@ -639,6 +660,19 @@ export default function AddProduct() {
               style={inputStyle}
             />
 
+            <label>
+  {t("HSN Code (Optional)", "एचएसएन कोड (वैकल्पिक)")}
+</label>
+
+<input
+  name="hsnCode"
+  type="text"
+  inputMode="numeric"
+  maxLength={8}
+  pattern="[0-9]{4}|[0-9]{6}|[0-9]{8}"
+  placeholder="4, 6 or 8 digits"
+  style={inputStyle}
+/>
             <label>{t("GST Rate", "जीएसटी दर")} (%)</label>
             <input
               name="gst"
