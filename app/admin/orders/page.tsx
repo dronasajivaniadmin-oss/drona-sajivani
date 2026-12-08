@@ -242,6 +242,104 @@ export default function AdminOrders() {
     }
   }
 
+  async function markPaymentReceived(order: Order) {
+    if (actionLock.current) return;
+
+    if (
+      order.status !== "delivered" ||
+      order.payment_method !== "COD" ||
+      order.payment_status !== "pending"
+    ) {
+      setMsg(
+        t(
+          "Payment update is not allowed.",
+          "भुगतान अपडेट करने की अनुमति नहीं है।"
+        )
+      );
+      return;
+    }
+
+    const amount = money(
+      order.total_amount,
+      order.currency
+    );
+
+    const confirmed = window.confirm(
+      t(
+        `Confirm that ${amount} has actually been received for Order #${order.order_number}?`,
+        `क्या ऑर्डर #${order.order_number} का ${amount} भुगतान वास्तव में प्राप्त हो चुका है?`
+      )
+    );
+
+    if (!confirmed) return;
+
+    actionLock.current = true;
+    setBusy(order.id);
+    setMsg("");
+
+    let updated = false;
+
+    try {
+      const db = createClient();
+
+      const { data, error } = await db.rpc(
+        "admin_mark_cod_paid",
+        {
+          p_order_id: order.id,
+        }
+      );
+
+      if (error) throw error;
+
+      if (
+        !data ||
+        data.success !== true ||
+        data.payment_status !== "paid"
+      ) {
+        throw new Error("Payment update failed");
+      }
+
+      updated = true;
+
+      setOrders(previous =>
+        previous.map(o =>
+          o.id === order.id
+            ? { ...o, payment_status: "paid" }
+            : o
+        )
+      );
+
+      await refreshOrders();
+
+      setMsg(
+        data.changed === false
+          ? t(
+              `Order #${order.order_number}: Payment already recorded.`,
+              `ऑर्डर #${order.order_number}: भुगतान पहले से दर्ज है।`
+            )
+          : t(
+              `Order #${order.order_number}: Payment received ${amount}.`,
+              `ऑर्डर #${order.order_number}: ${amount} भुगतान प्राप्त हुआ।`
+            )
+      );
+    } catch {
+      setMsg(
+        updated
+          ? t(
+              "Payment recorded. Please refresh the page.",
+              "भुगतान दर्ज हो गया है। पेज रिफ्रेश करें।"
+            )
+          : t(
+              "Unable to verify payment update. Refresh before retrying.",
+              "भुगतान अपडेट की पुष्टि नहीं हुई। दोबारा प्रयास से पहले पेज रिफ्रेश करें।"
+            )
+      );
+    } finally {
+      actionLock.current = false;
+      setBusy(null);
+    }
+  }
+
   async function viewItems(id: string) {
     const request = ++itemRequest.current;
 
@@ -315,6 +413,11 @@ export default function AdminOrders() {
     background: "#2563eb",
   };
 
+  const paymentBtn = {
+    ...btn,
+    background: "#047857",
+  };
+
   const card = {
     background: "white",
     padding: 16,
@@ -383,6 +486,45 @@ export default function AdminOrders() {
             }
           </p>
         ))}
+      </div>
+
+      <div style={card}>
+        <h3>
+          {t("COD Payment Summary", "COD भुगतान सारांश")}
+        </h3>
+
+        <p>
+          {t("Paid COD Orders", "भुगतान प्राप्त ऑर्डर")}:{" "}
+          {
+            orders.filter(
+              o =>
+                o.payment_method === "COD" &&
+                o.payment_status === "paid"
+            ).length
+          }
+        </p>
+
+        <p>
+          {t(
+            "Delivered COD Payment Pending",
+            "डिलीवर हुए ऑर्डर का बाकी भुगतान"
+          )}:{" "}
+          {
+            orders.filter(
+              o =>
+                o.payment_method === "COD" &&
+                o.status === "delivered" &&
+                o.payment_status === "pending"
+            ).length
+          }
+        </p>
+
+        <small>
+          {t(
+            "Summary of loaded orders only.",
+            "केवल लोड किए गए ऑर्डर का सारांश।"
+          )}
+        </small>
       </div>
 
       <input
@@ -474,7 +616,19 @@ export default function AdminOrders() {
 
           <p>Payment Method: {order.payment_method}</p>
 
-          <p>Payment Status: {order.payment_status}</p>
+          <p>
+            Payment Status:{" "}
+            <strong
+              style={{
+                color:
+                  order.payment_status === "paid"
+                    ? "#15803d"
+                    : "#b45309",
+              }}
+            >
+              {order.payment_status.toUpperCase()}
+            </strong>
+          </p>
 
           <p>
             Order Status:{" "}
@@ -533,12 +687,6 @@ export default function AdminOrders() {
             </button>
           )}
 
-          {busy === order.id && (
-            <p>
-              {t("Updating...", "अपडेट हो रहा है...")}
-            </p>
-          )}
-
           {order.status === "cancelled" && (
             <p style={{ color: "#dc2626" }}>
               {t(
@@ -554,6 +702,44 @@ export default function AdminOrders() {
                 "Order Delivered",
                 "ऑर्डर की डिलीवरी पूरी हो चुकी है"
               )}
+            </p>
+          )}
+
+          {order.status === "delivered" &&
+            order.payment_method === "COD" &&
+            order.payment_status === "pending" && (
+              <button
+                style={paymentBtn}
+                disabled={busy !== null}
+                onClick={() =>
+                  markPaymentReceived(order)
+                }
+              >
+                {t(
+                  "Mark Payment Received",
+                  "भुगतान प्राप्त हुआ"
+                )}
+              </button>
+            )}
+
+          {order.payment_status === "paid" && (
+            <p
+              style={{
+                color: "#15803d",
+                fontWeight: "bold",
+              }}
+            >
+              {t(
+                "Payment Received",
+                "भुगतान प्राप्त हो चुका है"
+              )}{" "}
+              ✓
+            </p>
+          )}
+
+          {busy === order.id && (
+            <p>
+              {t("Updating...", "अपडेट हो रहा है...")}
             </p>
           )}
 
@@ -638,4 +824,4 @@ export default function AdminOrders() {
       <p>© DRONA SAJIVANI</p>
     </main>
   );
-        }
+                }
