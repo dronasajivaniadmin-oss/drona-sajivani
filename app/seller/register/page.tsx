@@ -154,6 +154,18 @@ try {
     
         const errorData = await response.json().catch(() => null);
 
+if (
+  response.status === 400 &&
+  errorData?.error === "Invalid GSTIN format"
+) {
+  throw new Error(
+    t(
+      "Invalid GSTIN format. Please enter a valid 15-character GSTIN.",
+      "GST नंबर का फॉर्मेट गलत है। कृपया सही 15 अक्षरों और अंकों वाला GST नंबर दर्ज करें।"
+    )
+  );
+}
+
         if (response.status === 409) {
           throw new Error(
             t(
