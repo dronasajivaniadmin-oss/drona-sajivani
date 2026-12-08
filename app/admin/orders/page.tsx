@@ -75,7 +75,7 @@ export default function AdminOrders() {
   const t = (en: string, hindi: string) =>
     hi ? hindi : en;
 
-  useEffect(() => {
+    useEffect(() => {
     let active = true;
 
     async function load() {
@@ -106,7 +106,7 @@ export default function AdminOrders() {
 
         setOrders((data || []) as Order[]);
         setReady(true);
-            } catch (err: unknown) {
+      } catch (err: unknown) {
         if (active) {
           const e = err as {
             message?: string;
@@ -121,6 +121,7 @@ export default function AdminOrders() {
           );
         }
       }
+    }
 
     load();
 
