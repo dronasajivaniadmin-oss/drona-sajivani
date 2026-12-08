@@ -156,6 +156,18 @@ try {
 
 if (
   response.status === 400 &&
+  errorData?.error === "Invalid GSTIN checksum"
+) {
+  throw new Error(
+    t(
+      "Invalid GSTIN checksum. Please check your GST number.",
+      "GST नंबर का चेकसम गलत है। कृपया अपना GST नंबर दोबारा जांचें।"
+    )
+  );
+}
+
+if (
+  response.status === 400 &&
   errorData?.error === "Invalid GSTIN format"
 ) {
   throw new Error(
