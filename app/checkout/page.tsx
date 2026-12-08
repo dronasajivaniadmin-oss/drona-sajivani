@@ -271,6 +271,30 @@ export default function Checkout() {
     return result;
   }, {});
 
+    const productSubtotal =
+    Math.round((totals["INR"] || 0) * 100) / 100;
+
+  const isDomesticRetailCart =
+    items.length > 0 &&
+    items.every(
+      (item) => (item.currency || "INR") === "INR"
+    );
+
+  const shippingCharge =
+    isDomesticRetailCart && productSubtotal < 499
+      ? 49
+      : 0;
+
+  const payableTotal =
+    Math.round(
+      (productSubtotal + shippingCharge) * 100
+    ) / 100;
+
+  const freeDeliveryRemaining =
+    Math.max(
+      0,
+      Math.round((499 - productSubtotal) * 100) / 100
+    );
   const inputStyle = {
     width: "100%",
     padding: 13,
@@ -575,12 +599,87 @@ export default function Checkout() {
               )
             )}
 
-            <p style={{ fontSize: 13 }}>
-              {t(
-                "Shipping and tax adjustments are not calculated yet.",
-                "डिलीवरी शुल्क और टैक्स का समायोजन अभी नहीं किया गया है।"
-              )}
-            </p>
+                        {isDomesticRetailCart ? (
+              <div
+                style={{
+                  background: "white",
+                  border: "1px solid #ddd",
+                  borderRadius: 10,
+                  padding: 15,
+                  marginTop: 15,
+                }}
+              >
+                <p>
+                  <strong>
+                    {t(
+                      "Delivery Charge",
+                      "डिलीवरी शुल्क"
+                    )}:
+                  </strong>{" "}
+                  {shippingCharge === 0 ? (
+                    <strong style={{ color: green }}>
+                      {t("FREE", "मुफ्त")}
+                    </strong>
+                  ) : (
+                    money(shippingCharge, "INR")
+                  )}
+                </p>
+
+                {shippingCharge === 0 ? (
+                  <p
+                    style={{
+                      color: green,
+                      fontWeight: "bold",
+                    }}
+                  >
+                    {t(
+                      "Congratulations! Free Delivery.",
+                      "बधाई हो! मुफ्त डिलीवरी।"
+                    )}
+                  </p>
+                ) : (
+                  <p
+                    style={{
+                      color: "#925c00",
+                      fontSize: 14,
+                    }}
+                  >
+                    {t(
+                      `Shop for ${money(
+                        freeDeliveryRemaining
+                      )} more to get Free Delivery.`,
+                      `मुफ्त डिलीवरी के लिए ${money(
+                        freeDeliveryRemaining
+                      )} की और खरीदारी करें।`
+                    )}
+                  </p>
+                )}
+
+                <hr />
+
+                <h2 style={{ color: green }}>
+                  {t(
+                    "Total Payable",
+                    "कुल देय राशि"
+                  )}:{" "}
+                  {money(payableTotal, "INR")}
+                </h2>
+
+                <p style={{ fontSize: 13 }}>
+                  {t(
+                    "Estimated total including delivery. Tax calculation is not enabled yet. Final amount is calculated securely by the server.",
+                    "डिलीवरी सहित अनुमानित कुल राशि। टैक्स की गणना अभी चालू नहीं है। अंतिम राशि सर्वर द्वारा सुरक्षित रूप से तय की जाती है।"
+                  )}
+                </p>
+              </div>
+            ) : (
+              <p style={{ color: "#b91c1c" }}>
+                {t(
+                  "Only domestic INR retail checkout is supported.",
+                  "अभी केवल भारत में रुपये वाले रिटेल ऑर्डर उपलब्ध हैं।"
+                )}
+              </p>
+            )}
           </>
         )}
 
