@@ -106,12 +106,21 @@ export default function AdminOrders() {
 
         setOrders((data || []) as Order[]);
         setReady(true);
-      } catch {
+            } catch (err: unknown) {
         if (active) {
-          setMsg("Unable to load orders.");
+          const e = err as {
+            message?: string;
+            code?: string;
+          };
+
+          setMsg(
+            "Order error: " +
+            (e?.code || "UNKNOWN") +
+            " - " +
+            (e?.message || "Unknown error")
+          );
         }
       }
-    }
 
     load();
 
