@@ -283,6 +283,50 @@ export default function AdminDashboard() {
         </button>
       </section>
 
+            <section
+        style={{
+          background: "white",
+          padding: 18,
+          marginTop: 15,
+          marginBottom: 20,
+          borderRadius: 12,
+          border: "1px solid #bbf7d0"
+        }}
+      >
+        <h2>
+          {t(
+            "GST Management",
+            "GST प्रबंधन"
+          )}
+        </h2>
+
+        <p>
+          {t(
+            "Manage seller GSTIN verification, GST status and verification history.",
+            "सेलर GST नंबर, GST सत्यापन की स्थिति और सत्यापन हिस्ट्री का प्रबंधन करें।"
+          )}
+        </p>
+
+        <button
+          style={{
+            ...btn,
+            background: "#7c3aed",
+            padding: 15,
+            fontSize: 16,
+            fontWeight: 700,
+            cursor: "pointer"
+          }}
+          disabled={busy}
+          onClick={() =>
+            router.push("/admin/gst")
+          }
+        >
+          🧾 {t(
+            "Manage GST",
+            "GST प्रबंधन"
+          )}
+        </button>
+      </section>
       <p>Total Products: {products.length}</p>
 
       <p>
