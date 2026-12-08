@@ -4,6 +4,7 @@ import { useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "../../../lib/supabase";
+import PaymentAuditHistory from "./PaymentAuditHistory";
 
 type OrderItem = {
   id: string;
@@ -737,6 +738,11 @@ export default function AdminOrders() {
             </p>
           )}
 
+          <PaymentAuditHistory
+  orderId={order.id}
+  orderNumber={order.order_number}
+  hi={hi}
+/>
           {busy === order.id && (
             <p>
               {t("Updating...", "अपडेट हो रहा है...")}
