@@ -148,7 +148,27 @@ if (
       });
 
     if (error) {
-      if (error.code === "23505") {
+  if (
+    error.code === "22023" &&
+    error.message === "Invalid GSTIN checksum"
+  ) {
+    return NextResponse.json(
+      { error: "Invalid GSTIN checksum" },
+      { status: 400 }
+    );
+  }
+
+  if (
+    error.code === "22023" &&
+    error.message === "Invalid GSTIN format"
+  ) {
+    return NextResponse.json(
+      { error: "Invalid GSTIN format" },
+      { status: 400 }
+    );
+  }
+
+  if (error.code === "23505") {
         return NextResponse.json(
           { error: "Seller already registered" },
           { status: 409 }
