@@ -57,6 +57,22 @@ const statuses = [
 const orderColumns =
   "id,order_number,customer_name,mobile,email,address,city,state,pincode,country,currency,subtotal,shipping_charge,tax_amount,total_amount,payment_method,payment_status,status,created_at";
 
+const orderStatusHindi: Record<string, string> = {
+  all: "सभी",
+  pending: "लंबित",
+  confirmed: "स्वीकृत",
+  shipped: "भेजा गया",
+  delivered: "डिलीवरी पूर्ण",
+  cancelled: "रद्द",
+};
+
+const paymentStatusHindi: Record<string, string> = {
+  pending: "भुगतान लंबित",
+  paid: "भुगतान प्राप्त",
+  failed: "भुगतान असफल",
+  refunded: "भुगतान वापस किया गया",
+};
+
 function money(value: number, currency = "INR") {
   try {
     return new Intl.NumberFormat("en-IN", {
@@ -93,6 +109,38 @@ export default function AdminOrders() {
   const t = (en: string, hindi: string) =>
     hi ? hindi : en;
 
+  function orderStatusLabel(status: string) {
+    return hi
+      ? orderStatusHindi[status] || status
+      : status.toUpperCase();
+  }
+
+  function paymentStatusLabel(status: string) {
+    return hi
+      ? paymentStatusHindi[status] || status
+      : status.toUpperCase();
+  }
+
+  function paymentMethodLabel(method: string) {
+    if (method === "COD") {
+      return t(
+        "Cash on Delivery (COD)",
+        "डिलीवरी पर भुगतान (COD)"
+      );
+    }
+
+    return method;
+  }
+
+  function formatDate(value: string) {
+    return new Date(value).toLocaleString(
+      hi ? "hi-IN" : "en-IN",
+      {
+        timeZone: "Asia/Kolkata",
+      }
+    );
+  }
+
   useEffect(() => {
     let active = true;
 
@@ -124,7 +172,9 @@ export default function AdminOrders() {
         setReady(true);
       } catch {
         if (active) {
-          setMsg("Unable to load orders. Please refresh.");
+          setMsg(
+            "ऑर्डर लोड नहीं हुए। कृपया पेज रिफ्रेश करें।"
+          );
         }
       }
     }
@@ -168,7 +218,7 @@ export default function AdminOrders() {
       setMsg(
         t(
           "Invalid order status change.",
-          "ऑर्डर का स्टेटस बदलना संभव नहीं है।"
+          "ऑर्डर की स्थिति बदलना संभव नहीं है।"
         )
       );
       return;
@@ -182,7 +232,7 @@ export default function AdminOrders() {
           )
         : t(
             `Change Order #${order.order_number} to ${newStatus.toUpperCase()}?`,
-            `ऑर्डर #${order.order_number} का स्टेटस ${newStatus.toUpperCase()} करें?`
+            `ऑर्डर #${order.order_number} की स्थिति "${orderStatusLabel(newStatus)}" करें?`
           );
 
     if (!window.confirm(question)) return;
@@ -225,7 +275,7 @@ export default function AdminOrders() {
       setMsg(
         t(
           `Order #${order.order_number}: ${data.status.toUpperCase()}`,
-          `ऑर्डर #${order.order_number}: ${data.status.toUpperCase()}`
+          `ऑर्डर #${order.order_number}: ${orderStatusLabel(data.status)}`
         )
       );
     } catch {
@@ -448,13 +498,18 @@ export default function AdminOrders() {
   if (!ready) {
     return (
       <main style={{ padding: 25 }}>
-        {msg || "Checking admin access..."}
+        {msg ||
+          t(
+            "Checking admin access...",
+            "एडमिन की अनुमति की जाँच हो रही है..."
+          )}
       </main>
     );
   }
 
   return (
     <main
+      lang={hi ? "hi" : "en"}
       style={{
         background: "#f0fdf4",
         minHeight: "100vh",
@@ -474,7 +529,10 @@ export default function AdminOrders() {
 
       <button
         style={btn}
-        onClick={() => setHi(!hi)}
+        onClick={() => {
+          setHi(!hi);
+          setMsg("");
+        }}
       >
         {hi ? "English" : "हिंदी"}
       </button>
@@ -487,7 +545,7 @@ export default function AdminOrders() {
 
         {statuses.slice(1).map(status => (
           <p key={status}>
-            {status.toUpperCase()}:{" "}
+            {orderStatusLabel(status)}:{" "}
             {
               orders.filter(
                 o => o.status === status
@@ -540,6 +598,10 @@ export default function AdminOrders() {
         style={input}
         value={search}
         onChange={e => setSearch(e.target.value)}
+        aria-label={t(
+          "Search orders",
+          "ऑर्डर खोजें"
+        )}
         placeholder={t(
           "Search order, customer or mobile",
           "ऑर्डर, ग्राहक या मोबाइल खोजें"
@@ -549,11 +611,15 @@ export default function AdminOrders() {
       <select
         style={input}
         value={filter}
+        aria-label={t(
+          "Filter by order status",
+          "ऑर्डर की स्थिति के अनुसार चुनें"
+        )}
         onChange={e => setFilter(e.target.value)}
       >
         {statuses.map(status => (
           <option key={status} value={status}>
-            {status.toUpperCase()}
+            {orderStatusLabel(status)}
           </option>
         ))}
       </select>
@@ -568,18 +634,29 @@ export default function AdminOrders() {
 
       {filtered.map(order => (
         <div key={order.id} style={card}>
-          <h2>Order #{order.order_number}</h2>
+          <h2>
+            {t("Order", "ऑर्डर")} #{order.order_number}
+          </h2>
 
           <p>
-            Date:{" "}
-            {new Date(
-              order.created_at
-            ).toLocaleString("en-IN")}
+            {t("Date & Time (IST)", "तारीख और समय (IST)")}:{" "}
+            {formatDate(order.created_at)}
           </p>
 
-          <p>Customer: {order.customer_name}</p>
-          <p>Mobile: {order.mobile}</p>
-          <p>Email: {order.email || "—"}</p>
+          <p>
+            {t("Customer", "ग्राहक")}:{" "}
+            {order.customer_name}
+          </p>
+
+          <p>
+            {t("Mobile", "मोबाइल")}:{" "}
+            {order.mobile}
+          </p>
+
+          <p>
+            {t("Email", "ईमेल")}:{" "}
+            {order.email || "—"}
+          </p>
 
           <h3>
             {t("Delivery Address", "डिलीवरी का पता")}
@@ -598,12 +675,12 @@ export default function AdminOrders() {
           <hr />
 
           <p>
-            Subtotal:{" "}
+            {t("Subtotal", "उप-योग")}:{" "}
             {money(order.subtotal, order.currency)}
           </p>
 
           <p>
-            Shipping:{" "}
+            {t("Shipping", "डिलीवरी शुल्क")}:{" "}
             {money(
               order.shipping_charge,
               order.currency
@@ -611,22 +688,25 @@ export default function AdminOrders() {
           </p>
 
           <p>
-            Tax:{" "}
+            {t("Tax", "कर")}:{" "}
             {money(order.tax_amount, order.currency)}
           </p>
 
           <h3>
-            Total:{" "}
+            {t("Total", "कुल राशि")}:{" "}
             {money(
               order.total_amount,
               order.currency
             )}
           </h3>
 
-          <p>Payment Method: {order.payment_method}</p>
+          <p>
+            {t("Payment Method", "भुगतान का तरीका")}:{" "}
+            {paymentMethodLabel(order.payment_method)}
+          </p>
 
           <p>
-            Payment Status:{" "}
+            {t("Payment Status", "भुगतान की स्थिति")}:{" "}
             <strong
               style={{
                 color:
@@ -635,14 +715,14 @@ export default function AdminOrders() {
                     : "#b45309",
               }}
             >
-              {order.payment_status.toUpperCase()}
+              {paymentStatusLabel(order.payment_status)}
             </strong>
           </p>
 
           <p>
-            Order Status:{" "}
+            {t("Order Status", "ऑर्डर की स्थिति")}:{" "}
             <strong>
-              {order.status.toUpperCase()}
+              {orderStatusLabel(order.status)}
             </strong>
           </p>
 
@@ -692,7 +772,10 @@ export default function AdminOrders() {
                 updateStatus(order, "cancelled")
               }
             >
-              {t("Cancel Order", "ऑर्डर रद्द करें")}
+              {t(
+                "Cancel Order",
+                "ऑर्डर रद्द करें"
+              )}
             </button>
           )}
 
@@ -757,7 +840,10 @@ export default function AdminOrders() {
 
           {busy === order.id && (
             <p>
-              {t("Updating...", "अपडेट हो रहा है...")}
+              {t(
+                "Updating...",
+                "अपडेट हो रहा है..."
+              )}
             </p>
           )}
 
@@ -775,8 +861,14 @@ export default function AdminOrders() {
             }}
           >
             {selected === order.id
-              ? t("Hide Products", "प्रोडक्ट छिपाएं")
-              : t("View Products", "प्रोडक्ट देखें")}
+              ? t(
+                  "Hide Products",
+                  "प्रोडक्ट छिपाएं"
+                )
+              : t(
+                  "View Products",
+                  "प्रोडक्ट देखें"
+                )}
           </button>
 
           {selected === order.id && (
@@ -812,10 +904,13 @@ export default function AdminOrders() {
                   <div key={item.id}>
                     <h4>{item.product_name}</h4>
 
-                    <p>Quantity: {item.quantity}</p>
+                    <p>
+                      {t("Quantity", "मात्रा")}:{" "}
+                      {item.quantity}
+                    </p>
 
                     <p>
-                      Unit Price:{" "}
+                      {t("Unit Price", "प्रति यूनिट मूल्य")}:{" "}
                       {money(
                         item.unit_price,
                         item.currency
@@ -823,7 +918,7 @@ export default function AdminOrders() {
                     </p>
 
                     <p>
-                      Total:{" "}
+                      {t("Total", "कुल राशि")}:{" "}
                       {money(
                         item.subtotal ??
                           item.unit_price * item.quantity,
@@ -842,4 +937,4 @@ export default function AdminOrders() {
       <p>© DRONA SAJIVANI</p>
     </main>
   );
-        }
+    }
