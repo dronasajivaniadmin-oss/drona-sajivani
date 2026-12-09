@@ -11,6 +11,8 @@ type Product = {
   retail_price: number;
   wholesale_price: number;
   stock: number;
+  hsn_code: string | null;
+  gst_rate: number | null;
   status: string;
   image_url: string | null;
   photo?: string;
@@ -283,7 +285,7 @@ export default function AdminDashboard() {
         </button>
       </section>
 
-            <section
+      <section
         style={{
           background: "white",
           padding: 18,
@@ -327,6 +329,7 @@ export default function AdminDashboard() {
           )}
         </button>
       </section>
+
       <p>Total Products: {products.length}</p>
 
       <p>
@@ -349,6 +352,20 @@ export default function AdminDashboard() {
         Rejected: {
           products.filter(
             p => p.status === "rejected"
+          ).length
+        }
+      </p>
+
+      <p style={{
+        color: "#b45309",
+        fontWeight: "bold"
+      }}>
+        {t(
+          "Products without HSN",
+          "बिना HSN वाले उत्पाद"
+        )}: {
+          products.filter(
+            p => !p.hsn_code?.trim()
           ).length
         }
       </p>
@@ -486,6 +503,65 @@ export default function AdminDashboard() {
           <p>Retail: ₹{p.retail_price}</p>
           <p>Wholesale: ₹{p.wholesale_price}</p>
           <p>Stock: {p.stock}</p>
+
+          <p>
+            {t("HSN Code", "एचएसएन कोड")}:{" "}
+            <strong>
+              {p.hsn_code?.trim() ||
+                t("Not Provided", "दर्ज नहीं है")}
+            </strong>
+          </p>
+
+          <p>
+            {t("GST Rate", "जीएसटी दर")}:{" "}
+            {p.gst_rate == null
+              ? t("Not Provided", "दर्ज नहीं है")
+              : `${p.gst_rate}%`}
+          </p>
+
+          {!p.hsn_code?.trim() ? (
+            <div style={{
+              background: "#fef3c7",
+              color: "#92400e",
+              padding: 12,
+              borderRadius: 8,
+              marginBottom: 10
+            }}>
+              ⚠️ {t(
+                "HSN Code missing. Review before approval.",
+                "HSN कोड दर्ज नहीं है। मंजूरी से पहले जांच करें।"
+              )}
+            </div>
+          ) : !/^(?:[0-9]{4}|[0-9]{6}|[0-9]{8})$/.test(
+            p.hsn_code
+          ) ? (
+            <div style={{
+              background: "#fee2e2",
+              color: "#991b1b",
+              padding: 12,
+              borderRadius: 8,
+              marginBottom: 10
+            }}>
+              ⚠️ {t(
+                "Invalid HSN format.",
+                "HSN कोड का प्रारूप गलत है।"
+              )}
+            </div>
+          ) : (
+            <div style={{
+              background: "#dcfce7",
+              color: "#166534",
+              padding: 12,
+              borderRadius: 8,
+              marginBottom: 10
+            }}>
+              ✓ {t(
+                "HSN format valid. Classification verification pending.",
+                "HSN प्रारूप सही है। वर्गीकरण का सत्यापन बाकी है।"
+              )}
+            </div>
+          )}
+
           <p>Status: {p.status}</p>
 
           <button
@@ -529,4 +605,4 @@ export default function AdminDashboard() {
       <p>© DRONA SAJIVANI</p>
     </main>
   );
-             }
+          }
