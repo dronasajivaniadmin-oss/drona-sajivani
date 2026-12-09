@@ -1,6 +1,11 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import {
+  useEffect,
+  useState,
+  useRef,
+  useCallback,
+} from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "../../../lib/supabase";
@@ -45,6 +50,24 @@ type NextStatus =
   | "delivered"
   | "cancelled";
 
+type SearchParams = {
+  search: string;
+  status: string;
+  page: number;
+  pageSize: number;
+};
+
+type SearchResult = {
+  success: boolean;
+  orders: Order[];
+  total_count: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  has_previous: boolean;
+  has_next: boolean;
+};
+
 const statuses = [
   "all",
   "pending",
@@ -53,9 +76,6 @@ const statuses = [
   "delivered",
   "cancelled",
 ];
-
-const orderColumns =
-  "id,order_number,customer_name,mobile,email,address,city,state,pincode,country,currency,subtotal,shipping_charge,tax_amount,total_amount,payment_method,payment_status,status,created_at";
 
 const orderStatusHindi: Record<string, string> = {
   all: "सभी",
@@ -92,10 +112,23 @@ export default function AdminOrders() {
   const [ready, setReady] = useState(false);
   const [hi, setHi] = useState(true);
   const [msg, setMsg] = useState("");
+  const [accessError, setAccessError] = useState(false);
+
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+
+  const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
+  const [hasPrevious, setHasPrevious] = useState(false);
+  const [hasNext, setHasNext] = useState(false);
+
+  const [loadingOrders, setLoadingOrders] = useState(true);
+  const [searchError, setSearchError] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [loadingItems, setLoadingItems] = useState(false);
+  const [itemsError, setItemsError] = useState(false);
 
   const [selected, setSelected] =
     useState<string | null>(null);
@@ -105,6 +138,14 @@ export default function AdminOrders() {
 
   const actionLock = useRef(false);
   const itemRequest = useRef(0);
+  const orderRequest = useRef(0);
+
+  const currentQuery = useRef<SearchParams>({
+    search: "",
+    status: "all",
+    page: 1,
+    pageSize: 20,
+  });
 
   const t = (en: string, hindi: string) =>
     hi ? hindi : en;
@@ -141,70 +182,184 @@ export default function AdminOrders() {
     );
   }
 
-  useEffect(() => {
-    let active = true;
+  const loadOrders = useCallback(
+    async (params: SearchParams) => {
+      const request = ++orderRequest.current;
 
-    async function load() {
+      setLoadingOrders(true);
+      setSearchError(false);
+
       try {
         const db = createClient();
 
-        const { data: admin, error: adminError } =
+        let requestedPage = params.page;
+
+        const fetchPage = async (targetPage: number) => {
+          const { data, error } = await db.rpc(
+            "admin_search_orders",
+            {
+              p_search: params.search.trim(),
+              p_status: params.status,
+              p_page: targetPage,
+              p_page_size: params.pageSize,
+            }
+          );
+
+          if (error) throw error;
+
+          const result = data as SearchResult;
+
+          if (
+            !result ||
+            result.success !== true ||
+            !Array.isArray(result.orders)
+          ) {
+            throw new Error("Order search failed");
+          }
+
+          return result;
+        };
+
+        let result = await fetchPage(requestedPage);
+
+        if (request !== orderRequest.current) return;
+
+        const lastPage = Math.max(
+          1,
+          Number(result.total_pages)
+        );
+
+        if (requestedPage > lastPage) {
+          requestedPage = lastPage;
+          result = await fetchPage(requestedPage);
+        }
+
+        if (request !== orderRequest.current) return;
+
+        currentQuery.current = {
+          ...params,
+          page: requestedPage,
+        };
+
+        setPage(requestedPage);
+        setOrders(result.orders);
+        setTotalCount(Number(result.total_count));
+        setTotalPages(Number(result.total_pages));
+        setHasPrevious(result.has_previous === true);
+        setHasNext(result.has_next === true);
+
+        setSelected(previous => {
+          if (
+            previous &&
+            !result.orders.some(o => o.id === previous)
+          ) {
+            return null;
+          }
+
+          return previous;
+        });
+      } catch (error) {
+        if (request !== orderRequest.current) return;
+
+        setSearchError(true);
+        throw error;
+      } finally {
+        if (request === orderRequest.current) {
+          setLoadingOrders(false);
+        }
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    let active = true;
+
+    async function checkAdmin() {
+      try {
+        const db = createClient();
+
+        const { data: admin, error } =
           await db.rpc("is_admin");
 
         if (!active) return;
 
-        if (adminError || admin !== true) {
+        if (error || admin !== true) {
           router.replace("/admin/login");
           return;
         }
 
-        const { data, error } = await db
-          .from("orders")
-          .select(orderColumns)
-          .order("created_at", { ascending: false })
-          .limit(100);
-
-        if (error) throw error;
-
-        if (!active) return;
-
-        setOrders((data || []) as Order[]);
         setReady(true);
       } catch {
         if (active) {
-          setMsg(
-            "ऑर्डर लोड नहीं हुए। कृपया पेज रिफ्रेश करें।"
-          );
+          setAccessError(true);
         }
       }
     }
 
-    load();
+    void checkAdmin();
 
     return () => {
       active = false;
+      orderRequest.current++;
+      itemRequest.current++;
     };
   }, [router]);
 
+  useEffect(() => {
+    if (!ready) return;
+
+    const timer = window.setTimeout(() => {
+      void loadOrders(currentQuery.current).catch(
+        () => {}
+      );
+    }, 400);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [
+    ready,
+    search,
+    filter,
+    page,
+    pageSize,
+    loadOrders,
+  ]);
+
+  function changeQuery(params: SearchParams) {
+    if (actionLock.current) return;
+
+    orderRequest.current++;
+    itemRequest.current++;
+
+    currentQuery.current = params;
+
+    setSearch(params.search);
+    setFilter(params.status);
+    setPage(params.page);
+    setPageSize(params.pageSize);
+
+    setSelected(null);
+    setItems([]);
+    setLoadingItems(false);
+    setItemsError(false);
+    setMsg("");
+    setSearchError(false);
+    setLoadingOrders(true);
+  }
+
   async function refreshOrders() {
-    const db = createClient();
-
-    const { data, error } = await db
-      .from("orders")
-      .select(orderColumns)
-      .order("created_at", { ascending: false })
-      .limit(100);
-
-    if (error) throw error;
-
-    setOrders((data || []) as Order[]);
+    await loadOrders(currentQuery.current);
   }
 
   async function updateStatus(
     order: Order,
     newStatus: NextStatus
   ) {
-    if (actionLock.current) return;
+    if (actionLock.current || loadingOrders || searchError) {
+      return;
+    }
 
     const allowed =
       (order.status === "pending" &&
@@ -282,14 +437,18 @@ export default function AdminOrders() {
       setMsg(
         updated
           ? t(
-              "Order updated. Please refresh the page.",
-              "ऑर्डर अपडेट हो गया है। पेज रिफ्रेश करें।"
+              "Order updated. Please refresh orders.",
+              "ऑर्डर अपडेट हो गया है। ऑर्डर रिफ्रेश करें।"
             )
           : t(
               "Unable to verify order update. Refresh before retrying.",
-              "ऑर्डर अपडेट की पुष्टि नहीं हुई। दोबारा प्रयास से पहले पेज रिफ्रेश करें।"
+              "ऑर्डर अपडेट की पुष्टि नहीं हुई। दोबारा प्रयास से पहले रिफ्रेश करें।"
             )
       );
+
+      if (!updated) {
+        setSearchError(true);
+      }
     } finally {
       actionLock.current = false;
       setBusy(null);
@@ -297,7 +456,9 @@ export default function AdminOrders() {
   }
 
   async function markPaymentReceived(order: Order) {
-    if (actionLock.current) return;
+    if (actionLock.current || loadingOrders || searchError) {
+      return;
+    }
 
     if (
       order.status !== "delivered" ||
@@ -385,14 +546,18 @@ export default function AdminOrders() {
       setMsg(
         updated
           ? t(
-              "Payment recorded. Please refresh the page.",
-              "भुगतान दर्ज हो गया है। पेज रिफ्रेश करें।"
+              "Payment recorded. Please refresh orders.",
+              "भुगतान दर्ज हो गया है। ऑर्डर रिफ्रेश करें।"
             )
           : t(
               "Unable to verify payment update. Refresh before retrying.",
-              "भुगतान अपडेट की पुष्टि नहीं हुई। दोबारा प्रयास से पहले पेज रिफ्रेश करें।"
+              "भुगतान अपडेट की पुष्टि नहीं हुई। दोबारा प्रयास से पहले रिफ्रेश करें।"
             )
       );
+
+      if (!updated) {
+        setSearchError(true);
+      }
     } finally {
       actionLock.current = false;
       setBusy(null);
@@ -404,7 +569,7 @@ export default function AdminOrders() {
 
     setSelected(id);
     setItems([]);
-    setMsg("");
+    setItemsError(false);
     setLoadingItems(true);
 
     try {
@@ -424,12 +589,7 @@ export default function AdminOrders() {
       setItems((data || []) as OrderItem[]);
     } catch {
       if (request === itemRequest.current) {
-        setMsg(
-          t(
-            "Unable to load order items.",
-            "प्रोडक्ट की जानकारी लोड नहीं हुई।"
-          )
-        );
+        setItemsError(true);
       }
     } finally {
       if (request === itemRequest.current) {
@@ -437,20 +597,6 @@ export default function AdminOrders() {
       }
     }
   }
-
-  const filtered = orders.filter(order => {
-    const q = search.trim().toLowerCase();
-
-    const matchesSearch =
-      String(order.order_number).includes(q) ||
-      order.customer_name.toLowerCase().includes(q) ||
-      order.mobile.includes(q);
-
-    const matchesStatus =
-      filter === "all" || order.status === filter;
-
-    return matchesSearch && matchesStatus;
-  });
 
   const btn = {
     background: "#15803d",
@@ -477,6 +623,12 @@ export default function AdminOrders() {
     background: "#047857",
   };
 
+  const disabledBtn = {
+    ...btn,
+    opacity: 0.5,
+    cursor: "not-allowed",
+  };
+
   const card = {
     background: "white",
     padding: 16,
@@ -495,14 +647,72 @@ export default function AdminOrders() {
     boxSizing: "border-box" as const,
   };
 
+  const actionsDisabled =
+    busy !== null || loadingOrders || searchError;
+
+  const previousDisabled =
+    actionsDisabled || !hasPrevious;
+
+  const nextDisabled =
+    actionsDisabled || !hasNext;
+
+  function pagination() {
+    return (
+      <div
+        style={{
+          textAlign: "center",
+          padding: 12,
+          marginBottom: 12,
+        }}
+      >
+        <p>
+          {t("Page", "पेज")}{" "}
+          {totalPages === 0 ? 0 : page}{" "}
+          {t("of", "/")}{" "}
+          {totalPages}
+        </p>
+
+        <button
+          style={previousDisabled ? disabledBtn : btn}
+          disabled={previousDisabled}
+          onClick={() =>
+            changeQuery({
+              ...currentQuery.current,
+              page: Math.max(1, page - 1),
+            })
+          }
+        >
+          {t("← Previous", "← पिछला पेज")}
+        </button>
+
+        <button
+          style={nextDisabled ? disabledBtn : btn}
+          disabled={nextDisabled}
+          onClick={() =>
+            changeQuery({
+              ...currentQuery.current,
+              page: page + 1,
+            })
+          }
+        >
+          {t("Next →", "अगला पेज →")}
+        </button>
+      </div>
+    );
+  }
+
   if (!ready) {
     return (
       <main style={{ padding: 25 }}>
-        {msg ||
-          t(
-            "Checking admin access...",
-            "एडमिन की अनुमति की जाँच हो रही है..."
-          )}
+        {accessError
+          ? t(
+              "Unable to check admin access. Refresh the page.",
+              "एडमिन की अनुमति की जाँच नहीं हुई। पेज रिफ्रेश करें।"
+            )
+          : t(
+              "Checking admin access...",
+              "एडमिन की अनुमति की जाँच हो रही है..."
+            )}
       </main>
     );
   }
@@ -528,7 +738,8 @@ export default function AdminOrders() {
       </Link>
 
       <button
-        style={btn}
+        style={busy !== null ? disabledBtn : btn}
+        disabled={busy !== null}
         onClick={() => {
           setHi(!hi);
           setMsg("");
@@ -539,402 +750,625 @@ export default function AdminOrders() {
 
       <div style={card}>
         <h3>
-          {t("Loaded Orders", "लोड किए गए ऑर्डर")}:{" "}
-          {orders.length}
-        </h3>
-
-        {statuses.slice(1).map(status => (
-          <p key={status}>
-            {orderStatusLabel(status)}:{" "}
-            {
-              orders.filter(
-                o => o.status === status
-              ).length
-            }
-          </p>
-        ))}
-      </div>
-
-      <div style={card}>
-        <h3>
-          {t("COD Payment Summary", "COD भुगतान सारांश")}
-        </h3>
-
-        <p>
-          {t("Paid COD Orders", "भुगतान प्राप्त ऑर्डर")}:{" "}
-          {
-            orders.filter(
-              o =>
-                o.payment_method === "COD" &&
-                o.payment_status === "paid"
-            ).length
-          }
-        </p>
-
-        <p>
           {t(
-            "Delivered COD Payment Pending",
-            "डिलीवर हुए ऑर्डर का बाकी भुगतान"
-          )}:{" "}
-          {
-            orders.filter(
-              o =>
-                o.payment_method === "COD" &&
-                o.status === "delivered" &&
-                o.payment_status === "pending"
-            ).length
-          }
-        </p>
-
-        <small>
-          {t(
-            "Summary of loaded orders only.",
-            "केवल लोड किए गए ऑर्डर का सारांश।"
+            "Advanced Order Search",
+            "एडवांस ऑर्डर खोज"
           )}
-        </small>
+        </h3>
+
+        <input
+          style={input}
+          value={search}
+          maxLength={100}
+          disabled={busy !== null}
+          onChange={e =>
+            changeQuery({
+              ...currentQuery.current,
+              search: e.target.value,
+              page: 1,
+            })
+          }
+          aria-label={t(
+            "Search orders",
+            "ऑर्डर खोजें"
+          )}
+          placeholder={t(
+            "Search order, customer or mobile",
+            "ऑर्डर, ग्राहक या मोबाइल खोजें"
+          )}
+        />
+
+        <label>
+          {t("Order Status", "ऑर्डर की स्थिति")}
+        </label>
+
+        <select
+          style={input}
+          value={filter}
+          disabled={busy !== null}
+          aria-label={t(
+            "Filter by order status",
+            "ऑर्डर की स्थिति के अनुसार चुनें"
+          )}
+          onChange={e =>
+            changeQuery({
+              ...currentQuery.current,
+              status: e.target.value,
+              page: 1,
+            })
+          }
+        >
+          {statuses.map(status => (
+            <option key={status} value={status}>
+              {orderStatusLabel(status)}
+            </option>
+          ))}
+        </select>
+
+        <label>
+          {t("Orders per page", "प्रति पेज ऑर्डर")}
+        </label>
+
+        <select
+          style={input}
+          value={pageSize}
+          disabled={busy !== null}
+          aria-label={t(
+            "Orders per page",
+            "प्रति पेज ऑर्डर"
+          )}
+          onChange={e =>
+            changeQuery({
+              ...currentQuery.current,
+              pageSize: Number(e.target.value),
+              page: 1,
+            })
+          }
+        >
+          <option value={20}>20</option>
+          <option value={50}>50</option>
+          <option value={100}>100</option>
+        </select>
+
+        <button
+          style={busy !== null ? disabledBtn : btn}
+          disabled={busy !== null}
+          onClick={() => {
+            const params: SearchParams = {
+              search: "",
+              status: "all",
+              page: 1,
+              pageSize: 20,
+            };
+
+            changeQuery(params);
+
+            void loadOrders(params).catch(() => {});
+          }}
+        >
+          {t("Reset Search", "खोज रीसेट करें")}
+        </button>
+
+        <button
+          style={
+            busy !== null || loadingOrders
+              ? disabledBtn
+              : btn
+          }
+          disabled={busy !== null || loadingOrders}
+          onClick={() => {
+            setMsg("");
+            void refreshOrders().catch(() => {});
+          }}
+        >
+          {t("Refresh Orders", "ऑर्डर रिफ्रेश करें")}
+        </button>
       </div>
 
-      <input
-        style={input}
-        value={search}
-        onChange={e => setSearch(e.target.value)}
-        aria-label={t(
-          "Search orders",
-          "ऑर्डर खोजें"
-        )}
-        placeholder={t(
-          "Search order, customer or mobile",
-          "ऑर्डर, ग्राहक या मोबाइल खोजें"
-        )}
-      />
-
-      <select
-        style={input}
-        value={filter}
-        aria-label={t(
-          "Filter by order status",
-          "ऑर्डर की स्थिति के अनुसार चुनें"
-        )}
-        onChange={e => setFilter(e.target.value)}
-      >
-        {statuses.map(status => (
-          <option key={status} value={status}>
-            {orderStatusLabel(status)}
-          </option>
-        ))}
-      </select>
-
-      <p role="status">{msg}</p>
-
-      {filtered.length === 0 && (
-        <p>
-          {t("No orders found.", "कोई ऑर्डर नहीं मिला।")}
+      {loadingOrders && (
+        <p role="status">
+          {t(
+            "Loading orders...",
+            "ऑर्डर लोड हो रहे हैं..."
+          )}
         </p>
       )}
 
-      {filtered.map(order => (
-        <div key={order.id} style={card}>
-          <h2>
-            {t("Order", "ऑर्डर")} #{order.order_number}
-          </h2>
+      {searchError && (
+        <div
+          role="alert"
+          style={{
+            ...card,
+            color: "#dc2626",
+          }}
+        >
+          {t(
+            "Unable to load or verify orders. Refresh before continuing.",
+            "ऑर्डर लोड या सत्यापित नहीं हुए। आगे बढ़ने से पहले रिफ्रेश करें।"
+          )}
+        </div>
+      )}
 
+      {!loadingOrders && !searchError && (
+        <>
+          <div style={card}>
+            <h3>
+              {t(
+                "Total Matching Orders",
+                "कुल मिलान वाले ऑर्डर"
+              )}:{" "}
+              {totalCount}
+            </h3>
+
+            <p>
+              {t(
+                "Orders on Current Page",
+                "वर्तमान पेज के ऑर्डर"
+              )}:{" "}
+              {orders.length}
+            </p>
+
+            <p>
+              {t("Total Pages", "कुल पेज")}:{" "}
+              {totalPages}
+            </p>
+          </div>
+
+          <div style={card}>
+            <h3>
+              {t(
+                "Current Page Order Summary",
+                "वर्तमान पेज का ऑर्डर सारांश"
+              )}
+            </h3>
+
+            {statuses.slice(1).map(status => (
+              <p key={status}>
+                {orderStatusLabel(status)}:{" "}
+                {
+                  orders.filter(
+                    o => o.status === status
+                  ).length
+                }
+              </p>
+            ))}
+          </div>
+
+          <div style={card}>
+            <h3>
+              {t(
+                "Current Page COD Payment Summary",
+                "वर्तमान पेज का COD भुगतान सारांश"
+              )}
+            </h3>
+
+            <p>
+              {t(
+                "Paid COD Orders",
+                "भुगतान प्राप्त ऑर्डर"
+              )}:{" "}
+              {
+                orders.filter(
+                  o =>
+                    o.payment_method === "COD" &&
+                    o.payment_status === "paid"
+                ).length
+              }
+            </p>
+
+            <p>
+              {t(
+                "Delivered COD Payment Pending",
+                "डिलीवर हुए ऑर्डर का बाकी भुगतान"
+              )}:{" "}
+              {
+                orders.filter(
+                  o =>
+                    o.payment_method === "COD" &&
+                    o.status === "delivered" &&
+                    o.payment_status === "pending"
+                ).length
+              }
+            </p>
+
+            <small>
+              {t(
+                "Summary of current page orders only.",
+                "केवल वर्तमान पेज के ऑर्डर का सारांश।"
+              )}
+            </small>
+          </div>
+
+          {pagination()}
+        </>
+      )}
+
+      <p role="status">{msg}</p>
+
+      {!loadingOrders &&
+        !searchError &&
+        orders.length === 0 && (
           <p>
-            {t("Date & Time (IST)", "तारीख और समय (IST)")}:{" "}
-            {formatDate(order.created_at)}
-          </p>
-
-          <p>
-            {t("Customer", "ग्राहक")}:{" "}
-            {order.customer_name}
-          </p>
-
-          <p>
-            {t("Mobile", "मोबाइल")}:{" "}
-            {order.mobile}
-          </p>
-
-          <p>
-            {t("Email", "ईमेल")}:{" "}
-            {order.email || "—"}
-          </p>
-
-          <h3>
-            {t("Delivery Address", "डिलीवरी का पता")}
-          </h3>
-
-          <p>{order.address}</p>
-
-          <p>
-            {order.city}, {order.state}
-          </p>
-
-          <p>
-            {order.pincode}, {order.country}
-          </p>
-
-          <hr />
-
-          <p>
-            {t("Subtotal", "उप-योग")}:{" "}
-            {money(order.subtotal, order.currency)}
-          </p>
-
-          <p>
-            {t("Shipping", "डिलीवरी शुल्क")}:{" "}
-            {money(
-              order.shipping_charge,
-              order.currency
+            {t(
+              "No orders found.",
+              "कोई ऑर्डर नहीं मिला।"
             )}
           </p>
+        )}
 
-          <p>
-            {t("Tax", "कर")}:{" "}
-            {money(order.tax_amount, order.currency)}
-          </p>
+      <div
+        aria-busy={loadingOrders}
+        style={{
+          display:
+            loadingOrders || searchError
+              ? "none"
+              : "block",
+        }}
+      >
+        {orders.map(order => (
+          <div key={order.id} style={card}>
+            <h2>
+              {t("Order", "ऑर्डर")} #{order.order_number}
+            </h2>
 
-          <h3>
-            {t("Total", "कुल राशि")}:{" "}
-            {money(
-              order.total_amount,
-              order.currency
-            )}
-          </h3>
-
-          <p>
-            {t("Payment Method", "भुगतान का तरीका")}:{" "}
-            {paymentMethodLabel(order.payment_method)}
-          </p>
-
-          <p>
-            {t("Payment Status", "भुगतान की स्थिति")}:{" "}
-            <strong
-              style={{
-                color:
-                  order.payment_status === "paid"
-                    ? "#15803d"
-                    : "#b45309",
-              }}
-            >
-              {paymentStatusLabel(order.payment_status)}
-            </strong>
-          </p>
-
-          <p>
-            {t("Order Status", "ऑर्डर की स्थिति")}:{" "}
-            <strong>
-              {orderStatusLabel(order.status)}
-            </strong>
-          </p>
-
-          {order.status === "pending" && (
-            <button
-              style={btn}
-              disabled={busy !== null}
-              onClick={() =>
-                updateStatus(order, "confirmed")
-              }
-            >
-              {t("Confirm Order", "ऑर्डर स्वीकार करें")}
-            </button>
-          )}
-
-          {order.status === "confirmed" && (
-            <button
-              style={shipBtn}
-              disabled={busy !== null}
-              onClick={() =>
-                updateStatus(order, "shipped")
-              }
-            >
-              {t("Ship Order", "ऑर्डर भेजें")}
-            </button>
-          )}
-
-          {order.status === "shipped" && (
-            <button
-              style={btn}
-              disabled={busy !== null}
-              onClick={() =>
-                updateStatus(order, "delivered")
-              }
-            >
-              {t("Mark Delivered", "डिलीवरी पूरी करें")}
-            </button>
-          )}
-
-          {["pending", "confirmed"].includes(
-            order.status
-          ) && (
-            <button
-              style={cancelBtn}
-              disabled={busy !== null}
-              onClick={() =>
-                updateStatus(order, "cancelled")
-              }
-            >
+            <p>
               {t(
-                "Cancel Order",
-                "ऑर्डर रद्द करें"
+                "Date & Time (IST)",
+                "तारीख और समय (IST)"
+              )}:{" "}
+              {formatDate(order.created_at)}
+            </p>
+
+            <p>
+              {t("Customer", "ग्राहक")}:{" "}
+              {order.customer_name}
+            </p>
+
+            <p>
+              {t("Mobile", "मोबाइल")}:{" "}
+              {order.mobile}
+            </p>
+
+            <p>
+              {t("Email", "ईमेल")}:{" "}
+              {order.email || "—"}
+            </p>
+
+            <h3>
+              {t(
+                "Delivery Address",
+                "डिलीवरी का पता"
               )}
-            </button>
-          )}
+            </h3>
 
-          {order.status === "cancelled" && (
-            <p style={{ color: "#dc2626" }}>
-              {t(
-                "Order Cancelled",
-                "ऑर्डर रद्द हो चुका है"
+            <p>{order.address}</p>
+
+            <p>
+              {order.city}, {order.state}
+            </p>
+
+            <p>
+              {order.pincode}, {order.country}
+            </p>
+
+            <hr />
+
+            <p>
+              {t("Subtotal", "उप-योग")}:{" "}
+              {money(order.subtotal, order.currency)}
+            </p>
+
+            <p>
+              {t("Shipping", "डिलीवरी शुल्क")}:{" "}
+              {money(
+                order.shipping_charge,
+                order.currency
               )}
             </p>
-          )}
 
-          {order.status === "delivered" && (
-            <p style={{ color: "#15803d" }}>
-              {t(
-                "Order Delivered",
-                "ऑर्डर की डिलीवरी पूरी हो चुकी है"
-              )}
+            <p>
+              {t("Tax", "कर")}:{" "}
+              {money(order.tax_amount, order.currency)}
             </p>
-          )}
 
-          {order.status === "delivered" &&
-            order.payment_method === "COD" &&
-            order.payment_status === "pending" && (
+            <h3>
+              {t("Total", "कुल राशि")}:{" "}
+              {money(
+                order.total_amount,
+                order.currency
+              )}
+            </h3>
+
+            <p>
+              {t(
+                "Payment Method",
+                "भुगतान का तरीका"
+              )}:{" "}
+              {paymentMethodLabel(order.payment_method)}
+            </p>
+
+            <p>
+              {t(
+                "Payment Status",
+                "भुगतान की स्थिति"
+              )}:{" "}
+              <strong
+                style={{
+                  color:
+                    order.payment_status === "paid"
+                      ? "#15803d"
+                      : "#b45309",
+                }}
+              >
+                {paymentStatusLabel(
+                  order.payment_status
+                )}
+              </strong>
+            </p>
+
+            <p>
+              {t(
+                "Order Status",
+                "ऑर्डर की स्थिति"
+              )}:{" "}
+              <strong>
+                {orderStatusLabel(order.status)}
+              </strong>
+            </p>
+
+            {order.status === "pending" && (
               <button
-                style={paymentBtn}
-                disabled={busy !== null}
+                style={
+                  actionsDisabled ? disabledBtn : btn
+                }
+                disabled={actionsDisabled}
                 onClick={() =>
-                  markPaymentReceived(order)
+                  updateStatus(order, "confirmed")
                 }
               >
                 {t(
-                  "Mark Payment Received",
-                  "भुगतान प्राप्त हुआ"
+                  "Confirm Order",
+                  "ऑर्डर स्वीकार करें"
                 )}
               </button>
             )}
 
-          {order.payment_status === "paid" && (
-            <p
-              style={{
-                color: "#15803d",
-                fontWeight: "bold",
-              }}
-            >
-              {t(
-                "Payment Received",
-                "भुगतान प्राप्त हो चुका है"
-              )}{" "}
-              ✓
-            </p>
-          )}
+            {order.status === "confirmed" && (
+              <button
+                style={
+                  actionsDisabled
+                    ? disabledBtn
+                    : shipBtn
+                }
+                disabled={actionsDisabled}
+                onClick={() =>
+                  updateStatus(order, "shipped")
+                }
+              >
+                {t("Ship Order", "ऑर्डर भेजें")}
+              </button>
+            )}
 
-          <PaymentAuditHistory
-            orderId={order.id}
-            orderNumber={order.order_number}
-            hi={hi}
-            refreshVersion={
-              auditRefreshVersions[order.id] ?? 0
-            }
-          />
-
-          {busy === order.id && (
-            <p>
-              {t(
-                "Updating...",
-                "अपडेट हो रहा है..."
-              )}
-            </p>
-          )}
-
-          <button
-            style={btn}
-            onClick={() => {
-              if (selected === order.id) {
-                itemRequest.current++;
-                setSelected(null);
-                setItems([]);
-                setLoadingItems(false);
-              } else {
-                viewItems(order.id);
-              }
-            }}
-          >
-            {selected === order.id
-              ? t(
-                  "Hide Products",
-                  "प्रोडक्ट छिपाएं"
-                )
-              : t(
-                  "View Products",
-                  "प्रोडक्ट देखें"
+            {order.status === "shipped" && (
+              <button
+                style={
+                  actionsDisabled ? disabledBtn : btn
+                }
+                disabled={actionsDisabled}
+                onClick={() =>
+                  updateStatus(order, "delivered")
+                }
+              >
+                {t(
+                  "Mark Delivered",
+                  "डिलीवरी पूरी करें"
                 )}
-          </button>
+              </button>
+            )}
 
-          {selected === order.id && (
-            <div
-              style={{
-                background: "#f0fdf4",
-                padding: 12,
-                borderRadius: 8,
-                marginTop: 12,
+            {["pending", "confirmed"].includes(
+              order.status
+            ) && (
+              <button
+                style={
+                  actionsDisabled
+                    ? disabledBtn
+                    : cancelBtn
+                }
+                disabled={actionsDisabled}
+                onClick={() =>
+                  updateStatus(order, "cancelled")
+                }
+              >
+                {t(
+                  "Cancel Order",
+                  "ऑर्डर रद्द करें"
+                )}
+              </button>
+            )}
+
+            {order.status === "cancelled" && (
+              <p style={{ color: "#dc2626" }}>
+                {t(
+                  "Order Cancelled",
+                  "ऑर्डर रद्द हो चुका है"
+                )}
+              </p>
+            )}
+
+            {order.status === "delivered" && (
+              <p style={{ color: "#15803d" }}>
+                {t(
+                  "Order Delivered",
+                  "ऑर्डर की डिलीवरी पूरी हो चुकी है"
+                )}
+              </p>
+            )}
+
+            {order.status === "delivered" &&
+              order.payment_method === "COD" &&
+              order.payment_status === "pending" && (
+                <button
+                  style={
+                    actionsDisabled
+                      ? disabledBtn
+                      : paymentBtn
+                  }
+                  disabled={actionsDisabled}
+                  onClick={() =>
+                    markPaymentReceived(order)
+                  }
+                >
+                  {t(
+                    "Mark Payment Received",
+                    "भुगतान प्राप्त हुआ"
+                  )}
+                </button>
+              )}
+
+            {order.payment_status === "paid" && (
+              <p
+                style={{
+                  color: "#15803d",
+                  fontWeight: "bold",
+                }}
+              >
+                {t(
+                  "Payment Received",
+                  "भुगतान प्राप्त हो चुका है"
+                )}{" "}
+                ✓
+              </p>
+            )}
+
+            <PaymentAuditHistory
+              orderId={order.id}
+              orderNumber={order.order_number}
+              hi={hi}
+              refreshVersion={
+                auditRefreshVersions[order.id] ?? 0
+              }
+            />
+
+            {busy === order.id && (
+              <p>
+                {t(
+                  "Updating...",
+                  "अपडेट हो रहा है..."
+                )}
+              </p>
+            )}
+
+            <button
+              style={btn}
+              onClick={() => {
+                if (selected === order.id) {
+                  itemRequest.current++;
+                  setSelected(null);
+                  setItems([]);
+                  setLoadingItems(false);
+                  setItemsError(false);
+                } else {
+                  void viewItems(order.id);
+                }
               }}
             >
-              {loadingItems && (
-                <p>
-                  {t(
-                    "Loading products...",
-                    "प्रोडक्ट लोड हो रहे हैं..."
+              {selected === order.id
+                ? t(
+                    "Hide Products",
+                    "प्रोडक्ट छिपाएं"
+                  )
+                : t(
+                    "View Products",
+                    "प्रोडक्ट देखें"
                   )}
-                </p>
-              )}
+            </button>
 
-              {!loadingItems && items.length === 0 && (
-                <p>
-                  {t(
-                    "No products to display.",
-                    "दिखाने के लिए कोई प्रोडक्ट नहीं है।"
-                  )}
-                </p>
-              )}
+            {selected === order.id && (
+              <div
+                style={{
+                  background: "#f0fdf4",
+                  padding: 12,
+                  borderRadius: 8,
+                  marginTop: 12,
+                }}
+              >
+                {loadingItems && (
+                  <p>
+                    {t(
+                      "Loading products...",
+                      "प्रोडक्ट लोड हो रहे हैं..."
+                    )}
+                  </p>
+                )}
 
-              {items
-                .filter(i => i.order_id === order.id)
-                .map(item => (
-                  <div key={item.id}>
-                    <h4>{item.product_name}</h4>
+                {itemsError && (
+                  <p style={{ color: "#dc2626" }}>
+                    {t(
+                      "Unable to load products. Please retry.",
+                      "प्रोडक्ट लोड नहीं हुए। दोबारा प्रयास करें।"
+                    )}
+                  </p>
+                )}
 
+                {!loadingItems &&
+                  !itemsError &&
+                  items.length === 0 && (
                     <p>
-                      {t("Quantity", "मात्रा")}:{" "}
-                      {item.quantity}
-                    </p>
-
-                    <p>
-                      {t("Unit Price", "प्रति यूनिट मूल्य")}:{" "}
-                      {money(
-                        item.unit_price,
-                        item.currency
+                      {t(
+                        "No products to display.",
+                        "दिखाने के लिए कोई प्रोडक्ट नहीं है।"
                       )}
                     </p>
+                  )}
 
-                    <p>
-                      {t("Total", "कुल राशि")}:{" "}
-                      {money(
-                        item.subtotal ??
-                          item.unit_price * item.quantity,
-                        item.currency
-                      )}
-                    </p>
+                {items
+                  .filter(i => i.order_id === order.id)
+                  .map(item => (
+                    <div key={item.id}>
+                      <h4>{item.product_name}</h4>
 
-                    <hr />
-                  </div>
-                ))}
-            </div>
-          )}
-        </div>
-      ))}
+                      <p>
+                        {t("Quantity", "मात्रा")}:{" "}
+                        {item.quantity}
+                      </p>
+
+                      <p>
+                        {t(
+                          "Unit Price",
+                          "प्रति यूनिट मूल्य"
+                        )}:{" "}
+                        {money(
+                          item.unit_price,
+                          item.currency
+                        )}
+                      </p>
+
+                      <p>
+                        {t("Total", "कुल राशि")}:{" "}
+                        {money(
+                          item.subtotal ??
+                            item.unit_price *
+                              item.quantity,
+                          item.currency
+                        )}
+                      </p>
+
+                      <hr />
+                    </div>
+                  ))}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {!loadingOrders &&
+        !searchError &&
+        totalPages > 1 &&
+        pagination()}
 
       <p>© DRONA SAJIVANI</p>
     </main>
   );
-    }
+             }
