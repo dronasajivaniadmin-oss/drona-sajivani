@@ -102,16 +102,47 @@ export default function AdminDashboard() {
 
         const { data, error } = await db
           .from("products")
-          .select("*")
-          .order("created_at", {
-            ascending: false
-          });
+.select(
+  "id,product_name,brand,retail_price,wholesale_price,stock,hsn_code,gst_rate,hsn_verification_status,status,image_url"
+)
+.order("created_at", {
+  ascending: false
+});
 
         if (error) throw error;
 
-        const items = await Promise.all(
-          ((data || []) as Product[]).map(
-            async p => {
+const {
+  data: privateDetails,
+  error: privateError
+} = await db.rpc("get_admin_hsn_details");
+
+if (privateError) throw privateError;
+
+const privateMap = new Map<
+  string,
+  Partial<Product>
+>();
+
+for (const detail of privateDetails || []) {
+  privateMap.set(detail.product_id, {
+    hsn_verified_by: detail.hsn_verified_by,
+    hsn_verified_at: detail.hsn_verified_at,
+    hsn_verification_remarks:
+      detail.hsn_verification_remarks
+  });
+}
+
+const mergedProducts = (data || []).map(p => ({
+  ...p,
+  hsn_verified_by: null,
+  hsn_verified_at: null,
+  hsn_verification_remarks: null,
+  ...privateMap.get(p.id)
+})) as Product[];
+
+const items = await Promise.all(
+  mergedProducts.map(
+    async p => {
               if (!p.image_url) return p;
 
               const { data: img } =
@@ -423,15 +454,41 @@ export default function AdminDashboard() {
       }
 
       const {
-        data: updated,
-        error: readError
-      } = await db
-        .from("products")
-        .select(
-          "hsn_code,gst_rate,hsn_verification_status,hsn_verified_by,hsn_verified_at,hsn_verification_remarks"
-        )
-        .eq("id", product.id)
-        .single();
+  data: updatedPublic,
+  error: publicReadError
+} = await db
+  .from("products")
+  .select(
+    "hsn_code,gst_rate,hsn_verification_status"
+  )
+  .eq("id", product.id)
+  .single();
+
+const {
+  data: updatedPrivate,
+  error: privateReadError
+} = await db.rpc("get_admin_hsn_details");
+
+const privateDetail = (updatedPrivate || []).find(
+  (d: { product_id: string }) =>
+    d.product_id === product.id
+);
+
+const readError =
+  publicReadError || privateReadError;
+
+const updated =
+  updatedPublic && privateDetail
+    ? {
+        ...updatedPublic,
+        hsn_verified_by:
+          privateDetail.hsn_verified_by,
+        hsn_verified_at:
+          privateDetail.hsn_verified_at,
+        hsn_verification_remarks:
+          privateDetail.hsn_verification_remarks
+      }
+    : null;
 
       if (readError || !updated) {
         setMsg(t(
