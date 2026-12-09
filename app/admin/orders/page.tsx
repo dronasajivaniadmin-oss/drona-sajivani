@@ -84,6 +84,9 @@ export default function AdminOrders() {
   const [selected, setSelected] =
     useState<string | null>(null);
 
+  const [auditRefreshVersions, setAuditRefreshVersions] =
+    useState<Record<string, number>>({});
+
   const actionLock = useRef(false);
   const itemRequest = useRef(0);
 
@@ -309,6 +312,11 @@ export default function AdminOrders() {
             : o
         )
       );
+
+      setAuditRefreshVersions(previous => ({
+        ...previous,
+        [order.id]: (previous[order.id] ?? 0) + 1,
+      }));
 
       await refreshOrders();
 
@@ -739,10 +747,14 @@ export default function AdminOrders() {
           )}
 
           <PaymentAuditHistory
-  orderId={order.id}
-  orderNumber={order.order_number}
-  hi={hi}
-/>
+            orderId={order.id}
+            orderNumber={order.order_number}
+            hi={hi}
+            refreshVersion={
+              auditRefreshVersions[order.id] ?? 0
+            }
+          />
+
           {busy === order.id && (
             <p>
               {t("Updating...", "अपडेट हो रहा है...")}
@@ -830,4 +842,4 @@ export default function AdminOrders() {
       <p>© DRONA SAJIVANI</p>
     </main>
   );
-                }
+        }
