@@ -16,6 +16,7 @@ type Product = {
   wholesale_price: number;
   moq: number;
   stock: number;
+  hsn_code: string | null;
   gst_rate: number;
   status: string;
   photo?: string;
@@ -29,7 +30,8 @@ export default function MyProducts() {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
 
-  const t = (en: string, hindi: string) => hi ? hindi : en;
+  const t = (en: string, hindi: string) =>
+    hi ? hindi : en;
 
   useEffect(() => {
     async function loadProducts() {
@@ -53,18 +55,20 @@ export default function MyProducts() {
         if (error) throw error;
 
         const items = await Promise.all(
-          ((data || []) as Product[]).map(async (product) => {
-            if (!product.image_url) return product;
+          ((data || []) as Product[]).map(
+            async (product) => {
+              if (!product.image_url) return product;
 
-            const { data: image } = await supabase.storage
-              .from("product-images")
-              .createSignedUrl(product.image_url, 3600);
+              const { data: image } = await supabase.storage
+                .from("product-images")
+                .createSignedUrl(product.image_url, 3600);
 
-            return {
-              ...product,
-              photo: image?.signedUrl,
-            };
-          })
+              return {
+                ...product,
+                photo: image?.signedUrl,
+              };
+            }
+          )
         );
 
         setProducts(items);
@@ -242,6 +246,12 @@ export default function MyProducts() {
                 {t("Stock", "स्टॉक")}: {product.stock}
               </p>
 
+              <p>
+                {t("HSN Code", "एचएसएन कोड")}:{" "}
+                {product.hsn_code ||
+                  t("Not Provided", "दर्ज नहीं है")}
+              </p>
+
               <p>GST: {product.gst_rate}%</p>
 
               <div style={{
@@ -261,4 +271,4 @@ export default function MyProducts() {
       </div>
     </main>
   );
-                   }
+             }
