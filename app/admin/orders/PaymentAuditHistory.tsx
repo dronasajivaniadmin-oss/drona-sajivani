@@ -198,4 +198,181 @@ export default function PaymentAuditHistory({
           } else {
             void loadHistory();
           }
-       
+        }}
+      >
+        {open
+          ? t(
+              "Hide Payment History",
+              "भुगतान रिकॉर्ड छिपाएं"
+            )
+          : t(
+              "Payment Audit History",
+              "भुगतान का रिकॉर्ड देखें"
+            )}
+      </button>
+
+      {open && (
+        <section
+          style={{
+            background: "#eef2ff",
+            padding: 15,
+            borderRadius: 10,
+            marginTop: 10,
+            border: "1px solid #c7d2fe",
+            overflowWrap: "anywhere",
+          }}
+        >
+          <h3>
+            {t(
+              "Payment Audit History",
+              "भुगतान का रिकॉर्ड"
+            )}
+          </h3>
+
+          <p>
+            {t("Order", "ऑर्डर")} #{orderNumber}
+          </p>
+
+          {loading && (
+            <p role="status">
+              {t(
+                "Loading payment history...",
+                "भुगतान रिकॉर्ड लोड हो रहा है..."
+              )}
+            </p>
+          )}
+
+          {!loading && failed && (
+            <p
+              role="alert"
+              style={{ color: "#b91c1c" }}
+            >
+              {t(
+                "Unable to load payment history.",
+                "भुगतान रिकॉर्ड लोड नहीं हुआ।"
+              )}
+            </p>
+          )}
+
+          {!loading &&
+            !failed &&
+            records.length === 0 && (
+              <p>
+                {t(
+                  "No payment audit records found. Older payments may have been recorded before audit logging was enabled.",
+                  "कोई भुगतान ऑडिट रिकॉर्ड नहीं मिला। पुराने भुगतान ऑडिट सुविधा शुरू होने से पहले दर्ज हुए हो सकते हैं।"
+                )}
+              </p>
+            )}
+
+          {!loading && !failed && (
+            <p>
+              {t(
+                "Loaded Audit Records",
+                "लोड किए गए भुगतान रिकॉर्ड"
+              )}
+              : {records.length}
+            </p>
+          )}
+
+          {records.map(record => (
+            <div
+              key={record.id}
+              style={{
+                background: "white",
+                padding: 12,
+                marginBottom: 12,
+                borderRadius: 8,
+              }}
+            >
+              <h3 style={{ color: "#15803d" }}>
+                {money(
+                  record.amount,
+                  record.currency
+                )}
+              </h3>
+
+              <p>
+                {t(
+                  "Payment Method",
+                  "भुगतान का तरीका"
+                )}
+                :{" "}
+                {paymentMethodLabel(
+                  record.payment_method
+                )}
+              </p>
+
+              <p>
+                {t(
+                  "Previous Status",
+                  "पुरानी स्थिति"
+                )}
+                :{" "}
+                {paymentStatusLabel(
+                  record.old_status
+                )}
+              </p>
+
+              <p>
+                {t(
+                  "New Status",
+                  "नई स्थिति"
+                )}
+                :{" "}
+                {paymentStatusLabel(
+                  record.new_status
+                )}
+              </p>
+
+              <p>
+                {t("Admin ID", "एडमिन आईडी")}:{" "}
+                {record.admin_id}
+              </p>
+
+              <p>
+                {t(
+                  "Date and Time (IST)",
+                  "तारीख और समय (IST)"
+                )}
+                :{" "}
+                {formatDate(record.created_at)}
+              </p>
+
+              <p>
+                {t(
+                  "Audit Record ID",
+                  "ऑडिट रिकॉर्ड आईडी"
+                )}
+                : {record.id}
+              </p>
+            </div>
+          ))}
+
+          <button
+            type="button"
+            style={btn}
+            disabled={loading}
+            onClick={() => {
+              void loadHistory();
+            }}
+          >
+            {t(
+              "Refresh History",
+              "रिकॉर्ड रिफ्रेश करें"
+            )}
+          </button>
+
+          <p>
+            <small>
+              {t(
+                "Read-only history. Latest 100 records.",
+                "केवल देखने की सुविधा। नवीनतम 100 रिकॉर्ड।"
+              )}
+            </small>
+          </p>
+        </section>
+      )}
+    </div>
+  );
+}
