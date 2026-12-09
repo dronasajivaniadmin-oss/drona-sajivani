@@ -28,6 +28,13 @@ type Props = {
   refreshVersion?: number;
 };
 
+const paymentStatusHindi: Record<string, string> = {
+  pending: "भुगतान लंबित",
+  paid: "भुगतान प्राप्त",
+  failed: "भुगतान असफल",
+  refunded: "भुगतान वापस किया गया",
+};
+
 function money(amount: number, currency: string) {
   try {
     return new Intl.NumberFormat("en-IN", {
@@ -59,6 +66,33 @@ export default function PaymentAuditHistory({
 
   const t = (en: string, hindi: string) =>
     hi ? hindi : en;
+
+  function paymentStatusLabel(status: string) {
+    return hi
+      ? paymentStatusHindi[status.toLowerCase()] ||
+          status
+      : status.toUpperCase();
+  }
+
+  function paymentMethodLabel(method: string) {
+    if (method.toUpperCase() === "COD") {
+      return t(
+        "Cash on Delivery (COD)",
+        "डिलीवरी पर भुगतान (COD)"
+      );
+    }
+
+    return method;
+  }
+
+  function formatDate(value: string) {
+    return new Date(value).toLocaleString(
+      hi ? "hi-IN" : "en-IN",
+      {
+        timeZone: "Asia/Kolkata",
+      }
+    );
+  }
 
   const loadHistory = useCallback(async () => {
     const currentRequest = ++requestId.current;
@@ -150,7 +184,10 @@ export default function PaymentAuditHistory({
   };
 
   return (
-    <div style={{ marginTop: 12 }}>
+    <div
+      lang={hi ? "hi" : "en"}
+      style={{ marginTop: 12 }}
+    >
       <button
         type="button"
         style={btn}
@@ -161,174 +198,4 @@ export default function PaymentAuditHistory({
           } else {
             void loadHistory();
           }
-        }}
-      >
-        {open
-          ? t(
-              "Hide Payment History",
-              "भुगतान रिकॉर्ड छिपाएं"
-            )
-          : t(
-              "Payment Audit History",
-              "भुगतान का रिकॉर्ड देखें"
-            )}
-      </button>
-
-      {open && (
-        <section
-          style={{
-            background: "#eef2ff",
-            padding: 15,
-            borderRadius: 10,
-            marginTop: 10,
-            border: "1px solid #c7d2fe",
-            overflowWrap: "anywhere",
-          }}
-        >
-          <h3>
-            {t(
-              "Payment Audit History",
-              "भुगतान का रिकॉर्ड"
-            )}
-          </h3>
-
-          <p>Order #{orderNumber}</p>
-
-          {loading && (
-            <p role="status">
-              {t(
-                "Loading payment history...",
-                "भुगतान रिकॉर्ड लोड हो रहा है..."
-              )}
-            </p>
-          )}
-
-          {!loading && failed && (
-            <p
-              role="alert"
-              style={{ color: "#b91c1c" }}
-            >
-              {t(
-                "Unable to load payment history.",
-                "भुगतान रिकॉर्ड लोड नहीं हुआ।"
-              )}
-            </p>
-          )}
-
-          {!loading &&
-            !failed &&
-            records.length === 0 && (
-              <p>
-                {t(
-                  "No payment audit records found. Older payments may have been recorded before audit logging was enabled.",
-                  "कोई भुगतान ऑडिट रिकॉर्ड नहीं मिला। पुराने भुगतान ऑडिट सुविधा शुरू होने से पहले दर्ज हुए हो सकते हैं।"
-                )}
-              </p>
-            )}
-
-          {!loading && !failed && (
-            <p>
-              {t(
-                "Loaded Audit Records",
-                "लोड किए गए भुगतान रिकॉर्ड"
-              )}
-              : {records.length}
-            </p>
-          )}
-
-          {records.map(record => (
-            <div
-              key={record.id}
-              style={{
-                background: "white",
-                padding: 12,
-                marginBottom: 12,
-                borderRadius: 8,
-              }}
-            >
-              <h3 style={{ color: "#15803d" }}>
-                {money(
-                  record.amount,
-                  record.currency
-                )}
-              </h3>
-
-              <p>
-                {t(
-                  "Payment Method",
-                  "भुगतान का तरीका"
-                )}
-                : {record.payment_method}
-              </p>
-
-              <p>
-                {t(
-                  "Previous Status",
-                  "पुरानी स्थिति"
-                )}
-                : {record.old_status.toUpperCase()}
-              </p>
-
-              <p>
-                {t(
-                  "New Status",
-                  "नई स्थिति"
-                )}
-                : {record.new_status.toUpperCase()}
-              </p>
-
-              <p>
-                {t("Admin ID", "एडमिन आईडी")}:{" "}
-                {record.admin_id}
-              </p>
-
-              <p>
-                {t(
-                  "Date and Time (IST)",
-                  "तारीख और समय (IST)"
-                )}
-                :{" "}
-                {new Date(
-                  record.created_at
-                ).toLocaleString("en-IN", {
-                  timeZone: "Asia/Kolkata",
-                })}
-              </p>
-
-              <p>
-                {t(
-                  "Audit Record ID",
-                  "ऑडिट रिकॉर्ड आईडी"
-                )}
-                : {record.id}
-              </p>
-            </div>
-          ))}
-
-          <button
-            type="button"
-            style={btn}
-            disabled={loading}
-            onClick={() => {
-              void loadHistory();
-            }}
-          >
-            {t(
-              "Refresh History",
-              "रिकॉर्ड रिफ्रेश करें"
-            )}
-          </button>
-
-          <p>
-            <small>
-              {t(
-                "Read-only history. Latest 100 records.",
-                "केवल देखने की सुविधा। नवीनतम 100 रिकॉर्ड।"
-              )}
-            </small>
-          </p>
-        </section>
-      )}
-    </div>
-  );
-}
+       
