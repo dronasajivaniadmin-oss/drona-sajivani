@@ -47,10 +47,12 @@ export default function MyProducts() {
         }
 
         const { data, error } = await supabase
-          .from("products")
-          .select("*")
-          .eq("seller_id", auth.user.id)
-          .order("created_at", { ascending: false });
+  .from("products")
+  .select(
+    "id,product_name,category,brand,image_url,mrp,retail_price,wholesale_price,moq,stock,hsn_code,gst_rate,status"
+  )
+  .eq("seller_id", auth.user.id)
+  .order("created_at", { ascending: false });
 
         if (error) throw error;
 
