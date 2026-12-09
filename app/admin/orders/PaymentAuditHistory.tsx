@@ -1,6 +1,12 @@
 "use client";
 
-import { useState, useRef } from "react";
+import {
+  useState,
+  useRef,
+  useEffect,
+  useCallback,
+} from "react";
+
 import { createClient } from "../../../lib/supabase";
 
 type AuditRecord = {
@@ -19,6 +25,7 @@ type Props = {
   orderId: string;
   orderNumber: number;
   hi: boolean;
+  refreshVersion?: number;
 };
 
 function money(amount: number, currency: string) {
@@ -36,19 +43,24 @@ export default function PaymentAuditHistory({
   orderId,
   orderNumber,
   hi,
+  refreshVersion = 0,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
+
   const [records, setRecords] =
     useState<AuditRecord[]>([]);
 
   const requestId = useRef(0);
 
+  const lastRefreshVersion =
+    useRef(refreshVersion);
+
   const t = (en: string, hindi: string) =>
     hi ? hindi : en;
 
-  async function loadHistory() {
+  const loadHistory = useCallback(async () => {
     const currentRequest = ++requestId.current;
 
     setOpen(true);
@@ -64,6 +76,10 @@ export default function PaymentAuditHistory({
 
       if (adminError || admin !== true) {
         throw new Error("Admin access required");
+      }
+
+      if (currentRequest !== requestId.current) {
+        return;
       }
 
       const { data, error } = await db
@@ -93,7 +109,27 @@ export default function PaymentAuditHistory({
         setLoading(false);
       }
     }
-  }
+  }, [orderId]);
+
+  useEffect(() => {
+    if (
+      lastRefreshVersion.current === refreshVersion
+    ) {
+      return;
+    }
+
+    lastRefreshVersion.current = refreshVersion;
+
+    if (open) {
+      void loadHistory();
+    }
+  }, [refreshVersion, open, loadHistory]);
+
+  useEffect(() => {
+    return () => {
+      requestId.current++;
+    };
+  }, []);
 
   function closeHistory() {
     requestId.current++;
@@ -123,7 +159,7 @@ export default function PaymentAuditHistory({
           if (open) {
             closeHistory();
           } else {
-            loadHistory();
+            void loadHistory();
           }
         }}
       >
@@ -168,7 +204,10 @@ export default function PaymentAuditHistory({
           )}
 
           {!loading && failed && (
-            <p role="alert" style={{ color: "#b91c1c" }}>
+            <p
+              role="alert"
+              style={{ color: "#b91c1c" }}
+            >
               {t(
                 "Unable to load payment history.",
                 "भुगतान रिकॉर्ड लोड नहीं हुआ।"
@@ -192,7 +231,8 @@ export default function PaymentAuditHistory({
               {t(
                 "Loaded Audit Records",
                 "लोड किए गए भुगतान रिकॉर्ड"
-              )}: {records.length}
+              )}
+              : {records.length}
             </p>
           )}
 
@@ -217,21 +257,24 @@ export default function PaymentAuditHistory({
                 {t(
                   "Payment Method",
                   "भुगतान का तरीका"
-                )}: {record.payment_method}
+                )}
+                : {record.payment_method}
               </p>
 
               <p>
                 {t(
                   "Previous Status",
                   "पुरानी स्थिति"
-                )}: {record.old_status.toUpperCase()}
+                )}
+                : {record.old_status.toUpperCase()}
               </p>
 
               <p>
                 {t(
                   "New Status",
                   "नई स्थिति"
-                )}: {record.new_status.toUpperCase()}
+                )}
+                : {record.new_status.toUpperCase()}
               </p>
 
               <p>
@@ -243,7 +286,8 @@ export default function PaymentAuditHistory({
                 {t(
                   "Date and Time (IST)",
                   "तारीख और समय (IST)"
-                )}:{" "}
+                )}
+                :{" "}
                 {new Date(
                   record.created_at
                 ).toLocaleString("en-IN", {
@@ -255,7 +299,8 @@ export default function PaymentAuditHistory({
                 {t(
                   "Audit Record ID",
                   "ऑडिट रिकॉर्ड आईडी"
-                )}: {record.id}
+                )}
+                : {record.id}
               </p>
             </div>
           ))}
@@ -264,9 +309,14 @@ export default function PaymentAuditHistory({
             type="button"
             style={btn}
             disabled={loading}
-            onClick={loadHistory}
+            onClick={() => {
+              void loadHistory();
+            }}
           >
-            {t("Refresh History", "रिकॉर्ड रिफ्रेश करें")}
+            {t(
+              "Refresh History",
+              "रिकॉर्ड रिफ्रेश करें"
+            )}
           </button>
 
           <p>
@@ -281,4 +331,4 @@ export default function PaymentAuditHistory({
       )}
     </div>
   );
-    }
+}
