@@ -13,6 +13,12 @@ type GstStatus =
   | "rejected"
   | "inactive";
 
+type GstType =
+  | "regular"
+  | "composition"
+  | "unregistered"
+  | "unknown";
+
 type Seller = {
   id: string;
   business_name: string | null;
@@ -22,6 +28,7 @@ type Seller = {
   gst: string | null;
   status: string;
   gst_verification_status: GstStatus;
+  gst_registration_type: GstType;
   gst_verified_at: string | null;
 };
 
@@ -29,11 +36,28 @@ type AuditRecord = {
   id: string;
   seller_id: string;
   admin_id: string;
-  gstin: string;
+  gstin: string | null;
   old_status: GstStatus;
   new_status: GstStatus;
+  old_registration_type: GstType | null;
+  new_registration_type: GstType | null;
   created_at: string;
 };
+
+const gstStatuses: GstStatus[] = [
+  "not_provided",
+  "pending",
+  "verified",
+  "rejected",
+  "inactive",
+];
+
+const gstTypes: GstType[] = [
+  "regular",
+  "composition",
+  "unregistered",
+  "unknown",
+];
 
 export default function AdminGSTPage() {
   const [db] = useState(() => createClient());
@@ -43,12 +67,19 @@ export default function AdminGSTPage() {
 
   const [loading, setLoading] = useState(true);
   const [authorized, setAuthorized] = useState(false);
+  const [dataReady, setDataReady] = useState(false);
 
-  const [sellers, setSellers] = useState<Seller[]>([]);
-  const [history, setHistory] = useState<AuditRecord[]>([]);
+  const [sellers, setSellers] =
+    useState<Seller[]>([]);
+
+  const [history, setHistory] =
+    useState<AuditRecord[]>([]);
 
   const [filter, setFilter] =
     useState<"all" | GstStatus>("all");
+
+  const [typeFilter, setTypeFilter] =
+    useState<"all" | GstType>("all");
 
   const [search, setSearch] = useState("");
   const [message, setMessage] = useState("");
@@ -56,6 +87,9 @@ export default function AdminGSTPage() {
 
   const [selectedSeller, setSelectedSeller] =
     useState<string | null>(null);
+
+  const [selectedTypes, setSelectedTypes] =
+    useState<Record<string, GstType>>({});
 
   const actionLock = useRef(false);
 
@@ -84,6 +118,21 @@ export default function AdminGSTPage() {
     }
   }
 
+  function typeLabel(type: GstType | null) {
+    switch (type) {
+      case "regular":
+        return t("Regular", "नियमित GST");
+      case "composition":
+        return t("Composition", "कंपोजिशन GST");
+      case "unregistered":
+        return t("Unregistered", "अपंजीकृत सेलर");
+      case "unknown":
+        return t("Unknown", "प्रकार अज्ञात");
+      default:
+        return t("Not Recorded", "दर्ज नहीं है");
+    }
+  }
+
   function statusColor(status: string) {
     switch (status) {
       case "verified":
@@ -105,13 +154,13 @@ export default function AdminGSTPage() {
 
     return new Date(value).toLocaleString(
       hi ? "hi-IN" : "en-IN",
-      {
-        timeZone: "Asia/Kolkata",
-      }
+      { timeZone: "Asia/Kolkata" }
     );
   }
 
   async function loadData() {
+    setDataReady(false);
+
     const { data: userData, error: userError } =
       await db.auth.getUser();
 
@@ -138,7 +187,7 @@ export default function AdminGSTPage() {
       await db
         .from("seller_registration")
         .select(
-          "id,business_name,owner_name,city,state,gst,status,gst_verification_status,gst_verified_at"
+          "id,business_name,owner_name,city,state,gst,status,gst_verification_status,gst_registration_type,gst_verified_at"
         )
         .order("created_at", { ascending: false });
 
@@ -150,7 +199,7 @@ export default function AdminGSTPage() {
       await db
         .from("gst_verification_audit_logs")
         .select(
-          "id,seller_id,admin_id,gstin,old_status,new_status,created_at"
+          "id,seller_id,admin_id,gstin,old_status,new_status,old_registration_type,new_registration_type,created_at"
         )
         .order("created_at", { ascending: false })
         .limit(100);
@@ -159,8 +208,20 @@ export default function AdminGSTPage() {
       throw new Error("Audit data unavailable");
     }
 
-    setSellers((sellerData || []) as Seller[]);
+    const records = (sellerData || []) as Seller[];
+
+    setSellers(records);
     setHistory((auditData || []) as AuditRecord[]);
+
+    const types: Record<string, GstType> = {};
+
+    for (const seller of records) {
+      types[seller.id] =
+        seller.gst_registration_type || "unknown";
+    }
+
+    setSelectedTypes(types);
+    setDataReady(true);
 
     return true;
   }
@@ -192,10 +253,7 @@ export default function AdminGSTPage() {
       await loadData();
     } catch {
       setMessage(
-        t(
-          "Refresh failed.",
-          "डेटा रिफ्रेश नहीं हुआ।"
-        )
+        t("Refresh failed.", "डेटा रिफ्रेश नहीं हुआ।")
       );
     } finally {
       actionLock.current = false;
@@ -205,37 +263,76 @@ export default function AdminGSTPage() {
 
   async function updateGST(
     seller: Seller,
-    newStatus: GstStatus
+    newStatus: GstStatus,
+    newType: GstType
   ) {
     if (
       !authorized ||
-      actionLock.current ||
-      !seller.gst ||
-      newStatus === "not_provided" ||
-      seller.gst_verification_status === newStatus
+      !dataReady ||
+      actionLock.current
+    ) return;
+
+    const hasGstin = Boolean(seller.gst?.trim());
+
+    if (
+      seller.gst_verification_status === newStatus &&
+      seller.gst_registration_type === newType
     ) {
+      setMessage(
+        t("No changes required.", "कोई बदलाव आवश्यक नहीं है।")
+      );
       return;
     }
 
-    if (newStatus === "verified") {
-      const confirmed = window.confirm(
-        t(
-          "Have you checked this GSTIN, business identity and active registration on the official GST portal?",
-          "क्या आपने सरकारी GST पोर्टल पर GSTIN, व्यवसाय की पहचान और सक्रिय रजिस्ट्रेशन की जांच कर ली है?"
-        )
-      );
-
-      if (!confirmed) return;
+    if (!hasGstin) {
+      if (
+        newStatus !== "not_provided" ||
+        !["unregistered", "unknown"].includes(newType)
+      ) {
+        setMessage(
+          t("Invalid GST selection.", "GST चयन गलत है।")
+        );
+        return;
+      }
     } else {
-      const confirmed = window.confirm(
-        t(
-          `Change GST status to ${statusLabel(newStatus)}?`,
-          `GST स्थिति ${statusLabel(newStatus)} करें?`
+      if (
+        newStatus === "not_provided" ||
+        (
+          newStatus === "verified" &&
+          !["regular", "composition"].includes(newType)
+        ) ||
+        (
+          newStatus !== "verified" &&
+          newType !== "unknown"
         )
-      );
-
-      if (!confirmed) return;
+      ) {
+        setMessage(
+          t("Invalid GST selection.", "GST चयन गलत है।")
+        );
+        return;
+      }
     }
+
+    let confirmation: string;
+
+    if (newStatus === "verified") {
+      confirmation = t(
+        `Have you verified the GSTIN, business identity, active registration, state and taxpayer type (${typeLabel(newType)}) on the official GST portal?`,
+        `क्या आपने सरकारी GST पोर्टल पर GSTIN, व्यवसाय की पहचान, सक्रिय रजिस्ट्रेशन, राज्य और GST प्रकार (${typeLabel(newType)}) की जांच कर ली है?`
+      );
+    } else if (newType === "unregistered") {
+      confirmation = t(
+        "Have you checked that this seller is unregistered? This classification does not establish eligibility to sell through an e-commerce marketplace.",
+        "क्या आपने जांच कर ली है कि यह सेलर GST में अपंजीकृत है? इससे ऑनलाइन मार्केटप्लेस पर बिक्री की कानूनी पात्रता स्वतः प्रमाणित नहीं होती।"
+      );
+    } else {
+      confirmation = t(
+        `Confirm GST status: ${statusLabel(newStatus)}, type: ${typeLabel(newType)}?`,
+        `GST स्थिति: ${statusLabel(newStatus)}, प्रकार: ${typeLabel(newType)} की पुष्टि करें?`
+      );
+    }
+
+    if (!window.confirm(confirmation)) return;
 
     actionLock.current = true;
     setBusy(true);
@@ -245,10 +342,11 @@ export default function AdminGSTPage() {
 
     try {
       const { data, error } = await db.rpc(
-        "admin_verify_seller_gst",
+        "admin_verify_seller_gst_v2",
         {
           p_seller_id: seller.id,
           p_new_status: newStatus,
+          p_registration_type: newType,
         }
       );
 
@@ -265,21 +363,27 @@ export default function AdminGSTPage() {
       }
 
       setMessage(
-        t(
-          "GST status updated successfully.",
-          "GST स्थिति सफलतापूर्वक अपडेट हो गई।"
-        )
+        data.changed === false
+          ? t(
+              "No changes required.",
+              "कोई बदलाव आवश्यक नहीं है।"
+            )
+          : t(
+              "GST details updated successfully.",
+              "GST विवरण सफलतापूर्वक अपडेट हो गया।"
+            )
       );
+
     } catch {
       setMessage(
         saved
           ? t(
-              "Status saved. Please refresh the page.",
-              "स्थिति सेव हो गई। कृपया पेज रिफ्रेश करें।"
+              "Update saved. Please refresh the page.",
+              "अपडेट सेव हो गया। कृपया पेज रिफ्रेश करें।"
             )
           : t(
-              "GST status update failed.",
-              "GST स्थिति अपडेट नहीं हुई।"
+              "GST update failed. Check GSTIN, state and registration type.",
+              "GST अपडेट असफल रहा। GSTIN, राज्य और रजिस्ट्रेशन प्रकार जांचें।"
             )
       );
     } finally {
@@ -288,10 +392,14 @@ export default function AdminGSTPage() {
     }
   }
 
-  const filteredSellers = sellers.filter((seller) => {
+  const filteredSellers = sellers.filter(seller => {
     const matchesStatus =
       filter === "all" ||
       seller.gst_verification_status === filter;
+
+    const matchesType =
+      typeFilter === "all" ||
+      seller.gst_registration_type === typeFilter;
 
     const text = [
       seller.business_name,
@@ -299,19 +407,18 @@ export default function AdminGSTPage() {
       seller.gst,
       seller.city,
       seller.state,
-    ]
-      .join(" ")
-      .toLowerCase();
+    ].join(" ").toLowerCase();
 
     return (
       matchesStatus &&
+      matchesType &&
       text.includes(search.trim().toLowerCase())
     );
   });
 
   const filteredHistory = selectedSeller
     ? history.filter(
-        (item) => item.seller_id === selectedSeller
+        item => item.seller_id === selectedSeller
       )
     : history;
 
@@ -332,6 +439,13 @@ export default function AdminGSTPage() {
     color: "#ffffff",
   } as const;
 
+  const inputStyle = {
+    padding: 12,
+    border: "1px solid #cbd5e1",
+    borderRadius: 8,
+    maxWidth: "100%",
+  };
+
   if (loading) {
     return (
       <main style={{ padding: 24 }}>
@@ -343,9 +457,7 @@ export default function AdminGSTPage() {
   if (!authorized) {
     return (
       <main style={{ padding: 24 }}>
-        <h2>
-          {t("Access denied", "प्रवेश की अनुमति नहीं है")}
-        </h2>
+        <h2>{t("Access denied", "प्रवेश की अनुमति नहीं है")}</h2>
 
         <Link href="/admin/login">
           {t("Admin Login", "एडमिन लॉगिन")}
@@ -355,34 +467,33 @@ export default function AdminGSTPage() {
   }
 
   return (
-    <main
-      style={{
-        minHeight: "100vh",
-        background: "#f1f5f9",
-        color: "#0f172a",
-        padding: 16,
-      }}
-    >
+    <main style={{
+      minHeight: "100vh",
+      background: "#f1f5f9",
+      color: "#0f172a",
+      padding: 16,
+    }}>
+
       <div style={{ maxWidth: 1100, margin: "auto" }}>
 
         <header style={cardStyle}>
+
           <h2>DRONA SAJIVANI</h2>
 
           <h1>
             {t(
-              "GST Verification Management",
-              "GST सत्यापन प्रबंधन"
+              "GST Verification Management V2",
+              "GST सत्यापन प्रबंधन V2"
             )}
           </h1>
 
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              gap: 10,
-              alignItems: "center",
-            }}
-          >
+          <div style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: 10,
+            alignItems: "center",
+          }}>
+
             <Link href="/admin/dashboard">
               ← {t("Dashboard", "डैशबोर्ड")}
             </Link>
@@ -420,79 +531,26 @@ export default function AdminGSTPage() {
                 textDecoration: "none",
               }}
             >
-              {t(
-                "Official GST Portal ↗",
-                "सरकारी GST पोर्टल ↗"
-              )}
+              {t("Official GST Portal ↗", "सरकारी GST पोर्टल ↗")}
             </a>
+
           </div>
 
           <p style={{ color: "#b45309" }}>
             {t(
-              "Manual verification only. Verify GST details on the official portal before approving.",
-              "यह मैनुअल सत्यापन है। GST स्वीकृत करने से पहले सरकारी पोर्टल पर जांच करें।"
+              "Manual verification only. Check the official GST portal before verification.",
+              "यह मैनुअल सत्यापन है। सत्यापन से पहले सरकारी GST पोर्टल पर जांच करें।"
             )}
           </p>
+
+          <p style={{ color: "#475569" }}>
+            {t(
+              "GST classification does not activate tax collection or establish seller eligibility.",
+              "GST वर्गीकरण से टैक्स वसूली या सेलर की कानूनी पात्रता स्वतः सक्रिय नहीं होती।"
+            )}
+          </p>
+
         </header>
-
-        <section
-          style={{
-            display: "grid",
-            gridTemplateColumns:
-              "repeat(auto-fit, minmax(140px, 1fr))",
-            gap: 10,
-          }}
-        >
-          {[
-            {
-              label: t("Total Sellers", "कुल सेलर"),
-              count: sellers.length,
-            },
-            {
-              label: t("Not Provided", "GST नहीं दिया"),
-              count: sellers.filter(
-                (s) =>
-                  s.gst_verification_status === "not_provided"
-              ).length,
-            },
-            {
-              label: t("Pending", "सत्यापन बाकी"),
-              count: sellers.filter(
-                (s) =>
-                  s.gst_verification_status === "pending"
-              ).length,
-            },
-            {
-              label: t("Verified", "सत्यापित"),
-              count: sellers.filter(
-                (s) =>
-                  s.gst_verification_status === "verified"
-              ).length,
-            },
-            {
-              label: t("Rejected", "अस्वीकृत"),
-              count: sellers.filter(
-                (s) =>
-                  s.gst_verification_status === "rejected"
-              ).length,
-            },
-            {
-              label: t("Inactive", "निष्क्रिय"),
-              count: sellers.filter(
-                (s) =>
-                  s.gst_verification_status === "inactive"
-              ).length,
-            },
-          ].map((item) => (
-            <div key={item.label} style={cardStyle}>
-              <div>{item.label}</div>
-
-              <strong style={{ fontSize: 28 }}>
-                {item.count}
-              </strong>
-            </div>
-          ))}
-        </section>
 
         {message && (
           <div style={cardStyle} role="status">
@@ -500,258 +558,518 @@ export default function AdminGSTPage() {
           </div>
         )}
 
-        <section style={cardStyle}>
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t(
-              "Search seller or GSTIN...",
-              "सेलर या GST नंबर खोजें..."
-            )}
-            style={{
-              width: "100%",
-              boxSizing: "border-box",
-              padding: 12,
-              border: "1px solid #cbd5e1",
-              borderRadius: 8,
-              marginBottom: 12,
-            }}
-          />
-
-          <select
-            value={filter}
-            onChange={(e) =>
-              setFilter(e.target.value as "all" | GstStatus)
-            }
-            style={{
-              padding: 10,
-              borderRadius: 8,
-              maxWidth: "100%",
-            }}
-          >
-            <option value="all">
-              {t("All GST Statuses", "सभी GST स्थितियां")}
-            </option>
-
-            <option value="not_provided">
-              {statusLabel("not_provided")}
-            </option>
-
-            <option value="pending">
-              {statusLabel("pending")}
-            </option>
-
-            <option value="verified">
-              {statusLabel("verified")}
-            </option>
-
-            <option value="rejected">
-              {statusLabel("rejected")}
-            </option>
-
-            <option value="inactive">
-              {statusLabel("inactive")}
-            </option>
-          </select>
-        </section>
-
-        <h2>{t("Seller GST Records", "सेलर GST रिकॉर्ड")}</h2>
-
-        {filteredSellers.length === 0 && (
+        {!dataReady && (
           <div style={cardStyle}>
-            {t("No sellers found.", "कोई सेलर नहीं मिला।")}
+            {t(
+              "Data unavailable. Please refresh.",
+              "डेटा उपलब्ध नहीं है। कृपया रिफ्रेश करें।"
+            )}
           </div>
         )}
 
-        {filteredSellers.map((seller) => (
-          <article key={seller.id} style={cardStyle}>
+        {dataReady && (
+          <>
 
-            <h3>{seller.business_name || "—"}</h3>
+            <h2>
+              {t("GST Status Summary", "GST स्थिति सारांश")}
+            </h2>
 
-            <p>
-              {t("Owner", "मालिक")}:{" "}
-              {seller.owner_name || "—"}
-            </p>
+            <section style={{
+              display: "grid",
+              gridTemplateColumns:
+                "repeat(auto-fit,minmax(140px,1fr))",
+              gap: 10,
+            }}>
 
-            <p>
-              {t("Location", "स्थान")}:{" "}
-              {[seller.city, seller.state]
-                .filter(Boolean)
-                .join(", ") || "—"}
-            </p>
-
-            <p>
-              {t("Seller Status", "सेलर स्थिति")}:{" "}
-              {statusLabel(seller.status)}
-            </p>
-
-            <p>
-              GSTIN: <strong>{seller.gst || "—"}</strong>
-            </p>
-
-            <p>
-              {t("GST Status", "GST स्थिति")}:{" "}
-
-              <strong
-                style={{
-                  color: statusColor(
-                    seller.gst_verification_status
-                  ),
-                }}
-              >
-                {statusLabel(
-                  seller.gst_verification_status
-                )}
-              </strong>
-            </p>
-
-            <p>
-              {t("Verified At", "सत्यापन तारीख")}:{" "}
-              {formatDate(seller.gst_verified_at)}
-            </p>
-
-            {seller.gst ? (
-              <div
-                style={{
-                  display: "flex",
-                  flexWrap: "wrap",
-                  gap: 8,
-                }}
-              >
-                {(
-                  [
-                    "verified",
-                    "rejected",
-                    "inactive",
-                    "pending",
-                  ] as GstStatus[]
-                ).map((status) => (
-                  <button
-                    key={status}
-                    disabled={
-                      busy ||
-                      seller.gst_verification_status === status
-                    }
-                    onClick={() =>
-                      void updateGST(seller, status)
-                    }
-                    style={{
-                      ...buttonStyle,
-                      background: statusColor(status),
-                      opacity:
-                        seller.gst_verification_status === status
-                          ? 0.5
-                          : 1,
-                    }}
-                  >
-                    {statusLabel(status)}
-                  </button>
-                ))}
+              <div style={cardStyle}>
+                <div>{t("Total Sellers", "कुल सेलर")}</div>
+                <strong style={{ fontSize: 28 }}>
+                  {sellers.length}
+                </strong>
               </div>
-            ) : (
-              <p style={{ color: "#64748b" }}>
-                {t(
-                  "GSTIN required before verification.",
-                  "सत्यापन के लिए GST नंबर आवश्यक है।"
+
+              {gstStatuses.map(status => (
+                <div key={status} style={cardStyle}>
+                  <div>{statusLabel(status)}</div>
+
+                  <strong style={{
+                    fontSize: 28,
+                    color: statusColor(status),
+                  }}>
+                    {sellers.filter(
+                      s => s.gst_verification_status === status
+                    ).length}
+                  </strong>
+                </div>
+              ))}
+
+            </section>
+
+            <h2>
+              {t("Registration Type Summary", "GST रजिस्ट्रेशन प्रकार सारांश")}
+            </h2>
+
+            <section style={{
+              display: "grid",
+              gridTemplateColumns:
+                "repeat(auto-fit,minmax(140px,1fr))",
+              gap: 10,
+            }}>
+
+              {gstTypes.map(type => (
+                <div key={type} style={cardStyle}>
+
+                  <div>{typeLabel(type)}</div>
+
+                  <strong style={{ fontSize: 28 }}>
+                    {sellers.filter(
+                      s => s.gst_registration_type === type
+                    ).length}
+                  </strong>
+
+                </div>
+              ))}
+
+            </section>
+
+            <section style={cardStyle}>
+
+              <input
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                placeholder={t(
+                  "Search seller or GSTIN...",
+                  "सेलर या GST नंबर खोजें..."
                 )}
-              </p>
-            )}
+                style={{
+                  ...inputStyle,
+                  width: "100%",
+                  boxSizing: "border-box",
+                  marginBottom: 12,
+                }}
+              />
 
-            <button
-              style={{
-                ...buttonStyle,
-                background: "#334155",
-                marginTop: 12,
-              }}
-              onClick={() => {
-                setSelectedSeller(seller.id);
+              <div style={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: 10,
+              }}>
 
-                document
-                  .getElementById("gst-history")
-                  ?.scrollIntoView({ behavior: "smooth" });
-              }}
-            >
-              {t("View GST History", "GST हिस्ट्री देखें")}
-            </button>
-          </article>
-        ))}
+                <select
+                  aria-label={t("GST Status", "GST स्थिति")}
+                  value={filter}
+                  onChange={e =>
+                    setFilter(e.target.value as "all" | GstStatus)
+                  }
+                  style={inputStyle}
+                >
+                  <option value="all">
+                    {t("All GST Statuses", "सभी GST स्थितियां")}
+                  </option>
 
-        <section id="gst-history" style={cardStyle}>
-          <h2>
-            {t(
-              "GST Verification History",
-              "GST सत्यापन हिस्ट्री"
-            )}
-          </h2>
+                  {gstStatuses.map(status => (
+                    <option key={status} value={status}>
+                      {statusLabel(status)}
+                    </option>
+                  ))}
+                </select>
 
-          <p>
-            {t(
-              "Latest 100 audit records",
-              "नवीनतम 100 ऑडिट रिकॉर्ड"
-            )}
-          </p>
+                <select
+                  aria-label={t("GST Type", "GST प्रकार")}
+                  value={typeFilter}
+                  onChange={e =>
+                    setTypeFilter(e.target.value as "all" | GstType)
+                  }
+                  style={inputStyle}
+                >
+                  <option value="all">
+                    {t("All Registration Types", "सभी रजिस्ट्रेशन प्रकार")}
+                  </option>
 
-          {selectedSeller && (
-            <button
-              style={{
-                ...buttonStyle,
-                background: "#334155",
-              }}
-              onClick={() => setSelectedSeller(null)}
-            >
-              {t("Show All History", "सभी हिस्ट्री देखें")}
-            </button>
-          )}
+                  {gstTypes.map(type => (
+                    <option key={type} value={type}>
+                      {typeLabel(type)}
+                    </option>
+                  ))}
+                </select>
 
-          {filteredHistory.length === 0 && (
-            <p>
-              {t(
-                "No GST audit records found.",
-                "कोई GST ऑडिट रिकॉर्ड नहीं मिला।"
-              )}
-            </p>
-          )}
+                <button
+                  style={{
+                    ...buttonStyle,
+                    background: "#475569",
+                  }}
+                  onClick={() => {
+                    setSearch("");
+                    setFilter("all");
+                    setTypeFilter("all");
+                  }}
+                >
+                  {t("Reset Filters", "फिल्टर रीसेट करें")}
+                </button>
 
-          {filteredHistory.map((item) => (
-            <div
-              key={item.id}
-              style={{
-                borderBottom: "1px solid #e2e8f0",
-                padding: "12px 0",
-                overflowWrap: "anywhere",
-              }}
-            >
-              <strong>
-                {sellers.find(
-                  (s) => s.id === item.seller_id
-                )?.business_name || item.seller_id}
-              </strong>
-
-              <p>GSTIN: {item.gstin}</p>
+              </div>
 
               <p>
-                {statusLabel(item.old_status)}
-                {" → "}
-                {statusLabel(item.new_status)}
+                {t("Matching Sellers", "मिलने वाले सेलर")}:
+                {" "}{filteredSellers.length}
               </p>
 
-              <p>Admin ID: {item.admin_id}</p>
+            </section>
 
-              <p>{formatDate(item.created_at)}</p>
-            </div>
-          ))}
-        </section>
+            <h2>
+              {t("Seller GST Records", "सेलर GST रिकॉर्ड")}
+            </h2>
 
-        <footer
-          style={{
-            textAlign: "center",
-            padding: 20,
-            color: "#64748b",
-          }}
-        >
-          DRONA SAJIVANI — Admin GST Management
+            {filteredSellers.length === 0 && (
+              <div style={cardStyle}>
+                {t("No sellers found.", "कोई सेलर नहीं मिला।")}
+              </div>
+            )}
+
+            {filteredSellers.map(seller => {
+              const hasGstin = Boolean(seller.gst?.trim());
+
+              const selectedType =
+                selectedTypes[seller.id] || "unknown";
+
+              return (
+                <article key={seller.id} style={cardStyle}>
+
+                  <h3>{seller.business_name || "—"}</h3>
+
+                  <p>
+                    {t("Owner", "मालिक")}:
+                    {" "}{seller.owner_name || "—"}
+                  </p>
+
+                  <p>
+                    {t("Location", "स्थान")}:
+                    {" "}
+                    {[seller.city, seller.state]
+                      .filter(Boolean)
+                      .join(", ") || "—"}
+                  </p>
+
+                  <p>
+                    {t("Seller Status", "सेलर स्थिति")}:
+                    {" "}{statusLabel(seller.status)}
+                  </p>
+
+                  <p>
+                    GSTIN: <strong>{seller.gst || "—"}</strong>
+                  </p>
+
+                  <p>
+                    {t("GST Status", "GST स्थिति")}:
+                    {" "}
+                    <strong style={{
+                      color: statusColor(
+                        seller.gst_verification_status
+                      ),
+                    }}>
+                      {statusLabel(
+                        seller.gst_verification_status
+                      )}
+                    </strong>
+                  </p>
+
+                  <p>
+                    {t("Registration Type", "रजिस्ट्रेशन प्रकार")}:
+                    {" "}
+                    <strong>
+                      {typeLabel(seller.gst_registration_type)}
+                    </strong>
+                  </p>
+
+                  <p>
+                    {t("Verified At", "सत्यापन तारीख")}:
+                    {" "}{formatDate(seller.gst_verified_at)}
+                  </p>
+
+                  <div style={{
+                    background: "#f8fafc",
+                    padding: 12,
+                    borderRadius: 8,
+                    marginBottom: 12,
+                  }}>
+
+                    <label>
+                      {t(
+                        "Select Registration Type",
+                        "रजिस्ट्रेशन प्रकार चुनें"
+                      )}
+
+                      <select
+                        disabled={busy}
+                        value={selectedType}
+                        onChange={e =>
+                          setSelectedTypes(old => ({
+                            ...old,
+                            [seller.id]: e.target.value as GstType,
+                          }))
+                        }
+                        style={{
+                          ...inputStyle,
+                          display: "block",
+                          marginTop: 8,
+                          marginBottom: 12,
+                          width: "100%",
+                          boxSizing: "border-box",
+                        }}
+                      >
+                        <option value="unknown">
+                          {typeLabel("unknown")}
+                        </option>
+
+                        {hasGstin ? (
+                          <>
+                            <option value="regular">
+                              {typeLabel("regular")}
+                            </option>
+
+                            <option value="composition">
+                              {typeLabel("composition")}
+                            </option>
+                          </>
+                        ) : (
+                          <option value="unregistered">
+                            {typeLabel("unregistered")}
+                          </option>
+                        )}
+                      </select>
+                    </label>
+
+                    {hasGstin ? (
+                      <div style={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        gap: 8,
+                      }}>
+
+                        <button
+                          disabled={
+                            busy ||
+                            !["regular", "composition"].includes(
+                              selectedType
+                            ) ||
+                            (
+                              seller.gst_verification_status === "verified" &&
+                              seller.gst_registration_type === selectedType
+                            )
+                          }
+                          style={{
+                            ...buttonStyle,
+                            background: "#15803d",
+                          }}
+                          onClick={() =>
+                            void updateGST(
+                              seller,
+                              "verified",
+                              selectedType
+                            )
+                          }
+                        >
+                          ✓ {t("Verify GST", "GST सत्यापित करें")}
+                        </button>
+
+                        {(
+                          ["rejected", "inactive", "pending"] as GstStatus[]
+                        ).map(status => (
+                          <button
+                            key={status}
+                            disabled={
+                              busy ||
+                              (
+                                seller.gst_verification_status === status &&
+                                seller.gst_registration_type === "unknown"
+                              )
+                            }
+                            style={{
+                              ...buttonStyle,
+                              background: statusColor(status),
+                            }}
+                            onClick={() =>
+                              void updateGST(
+                                seller,
+                                status,
+                                "unknown"
+                              )
+                            }
+                          >
+                            {statusLabel(status)}
+                          </button>
+                        ))}
+
+                      </div>
+                    ) : (
+                      <>
+
+                        <p style={{ color: "#64748b" }}>
+                          {t(
+                            "No GSTIN provided. Select Unregistered only after checking the seller's registration position.",
+                            "GST नंबर नहीं दिया गया है। सेलर की रजिस्ट्रेशन स्थिति जांचने के बाद ही अपंजीकृत चुनें।"
+                          )}
+                        </p>
+
+                        <button
+                          disabled={
+                            busy ||
+                            !["unknown", "unregistered"].includes(
+                              selectedType
+                            ) ||
+                            (
+                              seller.gst_verification_status === "not_provided" &&
+                              seller.gst_registration_type === selectedType
+                            )
+                          }
+                          style={{
+                            ...buttonStyle,
+                            background: "#2563eb",
+                          }}
+                          onClick={() =>
+                            void updateGST(
+                              seller,
+                              "not_provided",
+                              selectedType
+                            )
+                          }
+                        >
+                          {t(
+                            "Save Registration Type",
+                            "रजिस्ट्रेशन प्रकार सेव करें"
+                          )}
+                        </button>
+
+                      </>
+                    )}
+
+                  </div>
+
+                  <button
+                    style={{
+                      ...buttonStyle,
+                      background: "#334155",
+                    }}
+                    onClick={() => {
+                      setSelectedSeller(seller.id);
+
+                      document
+                        .getElementById("gst-history")
+                        ?.scrollIntoView({ behavior: "smooth" });
+                    }}
+                  >
+                    {t("View GST History", "GST हिस्ट्री देखें")}
+                  </button>
+
+                </article>
+              );
+            })}
+
+            <section id="gst-history" style={cardStyle}>
+
+              <h2>
+                {t(
+                  "GST Verification History",
+                  "GST सत्यापन हिस्ट्री"
+                )}
+              </h2>
+
+              <p>
+                {t(
+                  "Latest 100 audit records across all sellers",
+                  "सभी सेलर्स के नवीनतम 100 ऑडिट रिकॉर्ड"
+                )}
+              </p>
+
+              {selectedSeller && (
+                <>
+
+                  <p>
+                    {t("Selected Seller", "चयनित सेलर")}:
+                    {" "}
+                    {sellers.find(
+                      s => s.id === selectedSeller
+                    )?.business_name || selectedSeller}
+                  </p>
+
+                  <button
+                    style={{
+                      ...buttonStyle,
+                      background: "#334155",
+                    }}
+                    onClick={() => setSelectedSeller(null)}
+                  >
+                    {t("Show All History", "सभी हिस्ट्री देखें")}
+                  </button>
+
+                </>
+              )}
+
+              {filteredHistory.length === 0 && (
+                <p>
+                  {t(
+                    "No matching records in the latest audit history.",
+                    "नवीनतम ऑडिट हिस्ट्री में कोई संबंधित रिकॉर्ड नहीं मिला।"
+                  )}
+                </p>
+              )}
+
+              {filteredHistory.map(item => (
+                <div
+                  key={item.id}
+                  style={{
+                    borderBottom: "1px solid #e2e8f0",
+                    padding: "12px 0",
+                    overflowWrap: "anywhere",
+                  }}
+                >
+
+                  <strong>
+                    {sellers.find(
+                      s => s.id === item.seller_id
+                    )?.business_name || item.seller_id}
+                  </strong>
+
+                  <p>GSTIN: {item.gstin || "—"}</p>
+
+                  <p>
+                    {t("GST Status", "GST स्थिति")}:
+                    {" "}
+                    {statusLabel(item.old_status)}
+                    {" → "}
+                    {statusLabel(item.new_status)}
+                  </p>
+
+                  <p>
+                    {t("Registration Type", "रजिस्ट्रेशन प्रकार")}:
+                    {" "}
+                    {typeLabel(item.old_registration_type)}
+                    {" → "}
+                    {typeLabel(item.new_registration_type)}
+                  </p>
+
+                  <p>Admin ID: {item.admin_id}</p>
+
+                  <p>{formatDate(item.created_at)}</p>
+
+                </div>
+              ))}
+
+            </section>
+
+          </>
+        )}
+
+        <footer style={{
+          textAlign: "center",
+          padding: 20,
+          color: "#64748b",
+        }}>
+          DRONA SAJIVANI — Admin GST Management V2
         </footer>
+
       </div>
+
     </main>
   );
     }
